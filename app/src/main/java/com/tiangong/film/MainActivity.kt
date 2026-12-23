@@ -95,7 +95,8 @@ class MainActivity : Activity() {
    } catch(e:Exception){runOnUiThread{info.text="无法直接播放：${e.localizedMessage ?: "来源不可用"}";toast("该条目没有可用的直播放文件")}}
   }
  }
-\n private fun playUrl(raw:String){
+
+ private fun playUrl(raw:String){
   val u=runCatching{Uri.parse(raw.trim())}.getOrNull()
   if(u==null||u.scheme!="https"||u.host.isNullOrBlank()){toast("请输入有效的 HTTPS 视频地址");return}
   startPlayback(u)
