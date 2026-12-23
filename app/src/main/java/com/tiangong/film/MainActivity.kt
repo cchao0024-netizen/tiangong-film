@@ -25,6 +25,7 @@ class MainActivity : Activity() {
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
  private lateinit var search: EditText
+ private lateinit var tmdbKey: EditText
  private lateinit var scroll: ScrollView
  private var requestId=0
  private var searchRequestId=0
@@ -41,7 +42,8 @@ class MainActivity : Activity() {
   col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f))
   search=EditText(this).apply{hint="搜索18+真人影片关键词";maxLines=1}
   col.addView(search)
-  col.addView(btn("搜索18+成人影视"){searchPublicFilms()})
+  col.addView(btn("搜索影视资料"){searchPublicFilms()})
+  col.addView(btn("资料库设置"){showCatalogSettings()})
   
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
@@ -57,6 +59,7 @@ class MainActivity : Activity() {
   info=text("",13f)
   scroll=ScrollView(this).apply{addView(col)};setContentView(scroll)
   if(!prefs.getBoolean("adult_gate_confirmed",false)) showAdultGate()
+  if(prefs.getString("tmdb_api_key",null).isNullOrBlank()) scroll.post { showCatalogSettings() }
  }
  private fun showAdultGate(){
   AlertDialog.Builder(this).setTitle("18+ 成人内容提示")
@@ -65,46 +68,51 @@ class MainActivity : Activity() {
    .setPositiveButton("我已年满18岁"){_,_->prefs.edit().putBoolean("adult_gate_confirmed",true).apply()}
    .setNegativeButton("未满18岁，退出"){_,_->finish()}.show()
  }
+ private fun showCatalogSettings(){
+  val field=EditText(this).apply{hint="TMDB API Key";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("tmdb_api_key","") ?: "")}
+  AlertDialog.Builder(this).setTitle("影视资料库设置").setMessage("输入你在 TMDB 开发者账户申请的 API Key。此目录用于检索成熟分级影视资料，不提供露骨内容或视频流。").setView(field)
+   .setPositiveButton("保存"){_,_->prefs.edit().putString("tmdb_api_key",field.text.toString().trim()).apply();toast("资料库设置已保存")}
+   .setNegativeButton("取消",null).show()
+ }
  private fun searchPublicFilms(sortMode:Int=0){
-  val q=search.text.toString().trim()
-  if(q.isEmpty()){toast("请输入关键词");return}
-  results.removeAllViews();
-  val token=++searchRequestId
+  val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
+  val key=prefs.getString("tmdb_api_key","") ?: ""
+  if(key.isBlank()){showCatalogSettings();return}
+  results.removeAllViews();val token=++searchRequestId
   thread {
    try{
-    val uri=Uri.parse("https://itunes.apple.com/search").buildUpon().appendQueryParameter("term",q).appendQueryParameter("entity","movie").appendQueryParameter("limit","100").build()
-    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.2")}
+    val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","false").appendQueryParameter("language","zh-CN").appendQueryParameter("page","1").appendQueryParameter("api_key",key).build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
     val docs=JSONObject(body).optJSONArray("results") ?: JSONArray()
-    val accepted=ArrayList<JSONObject>()
-    val excluded=listOf("animation","anime","cartoon","children","kids","family")
-    for(i in 0 until docs.length()){
-     val item=docs.optJSONObject(i) ?: continue
-     val rating=item.optString("contentAdvisoryRating").uppercase()
-     
-     val genres=item.optJSONArray("genres");var isAnimation=false
-     if(genres!=null)for(g in 0 until genres.length()){val genre=genres.optString(g).lowercase();if(excluded.any{genre.contains(it)})isAnimation=true}
-     val verifiedAdult=rating in setOf("18+","18")
-     if(verifiedAdult && !isAnimation)accepted.add(item)
-    }
     runOnUiThread{
      if(token!=searchRequestId)return@runOnUiThread
      results.removeAllViews()
-     if(accepted.isEmpty()){results.addView(text("没有找到符合条件的影片。",14f));return@runOnUiThread}
-     for(item in accepted){
-      val title=item.optString("trackName","未命名影片");val preview=item.optString("previewUrl");val id=item.optString("trackId",title)
-      val rating=item.optString("contentAdvisoryRating");val year=item.optString("releaseDate").take(4)
-      val genre=item.optJSONArray("genres")?.let{a->(0 until a.length()).joinToString("、"){a.optString(it)}} ?: ""
+     var count=0
+     for(i in 0 until docs.length()){
+      val item=docs.optJSONObject(i) ?: continue
+      val type=item.optString("media_type");if(type!="movie" && type!="tv")continue
+      if(item.optBoolean("adult",false))continue
+      val title=item.optString("title",item.optString("name",""));if(title.isBlank())continue
+      val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
+      val overview=item.optString("overview")
       val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
-      line.addView(btn("18+  "+title){if(preview.startsWith("https://"))playUrl(preview) else toast("已找到18+影片资料，但目录没有提供可直接播放的预告视频。")},LinearLayout.LayoutParams(0,dp(52),1f))
-      line.addView(btn(if(isFavorite(id))"★" else "☆"){toggleFavorite(id,title)})
-      results.addView(line);results.addView(text(listOf(rating,year,genre).filter{it.isNotBlank()}.joinToString(" · "),12f))
+      line.addView(btn(title){showCatalogDetails(item)},LinearLayout.LayoutParams(0,dp(52),1f))
+      line.addView(btn(if(isFavorite(item.optString("id"))) "★" else "☆"){toggleFavorite(item.optString("id"),title)})
+      results.addView(line)
+      results.addView(text(listOf(type.uppercase(),date,overview).filter{it.isNotBlank()}.joinToString(" · "),12f))
+      count++
      }
-     
+     if(count==0)results.addView(text("没有找到匹配的成熟分级影视资料。",14f))
     }
-   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){results.removeAllViews();results.addView(text("成人影视目录暂时不可用，请稍后重试。"));}}}
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
   }
- } private fun loadMoreArchiveResults(){
+ }
+ private fun showCatalogDetails(item:JSONObject){
+  val title=item.optString("title",item.optString("name","影片"))
+  val body=item.optString("overview").ifBlank{"暂无简介"}
+  AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("知道了",null).show()
+ } } private fun loadMoreArchiveResults(){
   if(lastSearchQuery.isBlank()){toast("请先搜索关键词");return}
   val q=lastSearchQuery;val sort=lastSortMode;val token=searchRequestId
   thread {
