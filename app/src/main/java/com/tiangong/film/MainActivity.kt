@@ -112,7 +112,8 @@ class MainActivity : Activity() {
   val title=item.optString("title",item.optString("name","影片"))
   val body=item.optString("overview").ifBlank{"暂无简介"}
   AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("知道了",null).show()
- } } private fun loadMoreArchiveResults(){
+ }
+ private fun loadMoreArchiveResults(){
   if(lastSearchQuery.isBlank()){toast("请先搜索关键词");return}
   val q=lastSearchQuery;val sort=lastSortMode;val token=searchRequestId
   thread {
