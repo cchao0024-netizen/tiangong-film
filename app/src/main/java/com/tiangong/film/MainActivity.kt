@@ -368,6 +368,7 @@ class MainActivity : Activity() {
    results.addView(line)
   }
  }
+ override fun onPause(){super.onPause();if(::player.isInitialized)player.keepScreenOn=false}
  private fun toggleFullscreen(){
   if(!fullscreen){
    (player.parent as? ViewGroup)?.removeView(player)
@@ -400,8 +401,14 @@ class MainActivity : Activity() {
   startPlayback(u)
  }
  private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频"){
-  player.setOnPreparedListener{it.isLooping=false;player.start();info.text="正在播放：${u.lastPathSegment ?: "视频"}"}
-  player.setOnErrorListener{_,_,_->info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  player.setOnPreparedListener{
+   it.isLooping=false
+   player.keepScreenOn=true
+   player.start()
+   info.text="正在播放：${title}"
+  }
+  player.setOnCompletionListener{player.keepScreenOn=false;info.text="播放完成：${title}"}
+  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",u.toString()).apply()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   val updated=JSONArray()
