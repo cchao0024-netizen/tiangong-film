@@ -44,7 +44,6 @@ class MainActivity : Activity() {
  private lateinit var yearFilter: EditText
  private lateinit var languageFilter: EditText
  private lateinit var countryFilter: EditText
- private lateinit var tmdbKey: EditText
  private lateinit var scroll: ScrollView
  private var requestId=0
  private var searchRequestId=0
@@ -83,7 +82,6 @@ class MainActivity : Activity() {
   col.addView(btn("清除筛选"){yearFilter.setText("");languageFilter.setText("");countryFilter.setText("");results.removeAllViews();tmdbQuery="";toast("筛选条件已清除")})
   col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
-  col.addView(btn("资料库设置"){showCatalogSettings()})
   
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
@@ -120,16 +118,16 @@ class MainActivity : Activity() {
   manager?.hideSoftInputFromWindow(search.windowToken,0)
   search.clearFocus()
  }
- private fun showCatalogSettings(){
-  val field=EditText(this).apply{hint="TMDB API Key";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("tmdb_api_key","") ?: "")}
-  AlertDialog.Builder(this).setTitle("影视资料库设置").setMessage("输入你在 TMDB 开发者账户申请的 API Key。此目录用于检索成熟分级影视资料，不提供露骨内容或视频流。").setView(field)
-   .setPositiveButton("保存"){_,_->prefs.edit().putString("tmdb_api_key",field.text.toString().trim()).apply();toast("资料库设置已保存")}
-   .setNegativeButton("取消",null).show()
- }
+
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
   val key=prefs.getString("tmdb_api_key","") ?: ""
-  if(key.isBlank()){showCatalogSettings();return}
+  if(key.isBlank()){
+   results.removeAllViews()
+   results.addView(text("在线影视资料搜索服务暂未配置。你仍可直接播放网络视频、手机本地视频，或导入自己的 M3U 播放列表。",14f))
+   results.addView(btn("导入授权播放列表（M3U）"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="*/*"};startActivityForResult(i,pickPlaylist)})
+   return
+  }
   tmdbLoading=false;tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
  private fun loadMoreTmdbResults(){
