@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../cloudflare-worker.js";
+
+function request(path, method = "GET") {
+  return new Request("https://gateway.test" + path, { method });
+}
+
+test("health reports missing credential without exposing a secret", async () => {
+  const response = await worker.fetch(request("/health"), {});
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.credentialConfigured, false);
+  assert.equal(JSON.stringify(body).includes("TOKEN"), false);
+});
+
+test("search rejects blank query", async () => {
+  const response = await worker.fetch(request("/v1/search/movie?q=%20"), { TMDB_READ_TOKEN: "test-token" });
+  assert.equal(response.status, 400);
+});
+
+test("search only returns adult-tagged non-animation movie results", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /search\/movie/);
+    assert.match(options.headers.Authorization, /^Bearer /);
+    return Response.json({ page: 1, total_pages: 4, results: [
+      { id: 1, adult: true, genre_ids: [18] },
+      { id: 2, adult: false, genre_ids: [18] },
+      { id: 3, adult: true, genre_ids: [16] }
+    ] });
+  };
+  try {
+    const response = await worker.fetch(request("/v1/search/movie?q=test&page=1"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.results.map(x => x.id), [1]);
+    assert.equal(body.total_pages, 4);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("details route proxies release date metadata", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /movie\/123/);
+    return Response.json({ id: 123, release_dates: { results: [] } });
+  };
+  try {
+    const response = await worker.fetch(request("/v1/movie/123"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).id, 123);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("unknown route and unsupported method are rejected", async () => {
+  assert.equal((await worker.fetch(request("/missing"), { TMDB_READ_TOKEN: "x" })).status, 404);
+  assert.equal((await worker.fetch(request("/health", "POST"), {})).status, 405);
+});
