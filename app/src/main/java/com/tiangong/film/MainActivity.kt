@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
 import android.view.View
+import android.content.pm.ActivityInfo
+import android.view.ViewGroup
 import android.widget.*
 import android.text.InputType
 import org.json.JSONObject
@@ -19,6 +21,8 @@ class MainActivity : Activity() {
  private lateinit var player: VideoView
  private lateinit var info: TextView
  private lateinit var results: LinearLayout
+ private lateinit var mainScroll: ScrollView
+ private var fullscreen=false
  private lateinit var search: EditText
  private lateinit var scroll: ScrollView
  private var requestId=0
@@ -58,10 +62,11 @@ class MainActivity : Activity() {
   results.removeAllViews();results.addView(text("正在搜索公开影视资料…",14f))
   thread {
    try {
-    val query="title:($q) AND mediatype:(movies)"
+    val safeQ=q.replace("\\"," ").replace("\""," ").trim()
+    val query="($safeQ) AND mediatype:(movies)"
     val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
-      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title")
-      .appendQueryParameter("rows","20").appendQueryParameter("output","json")
+      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title").appendQueryParameter("fl[]","description").appendQueryParameter("fl[]","subject")
+      .appendQueryParameter("rows","50").appendQueryParameter("output","json")
       .apply { if(sortMode==1) appendQueryParameter("sort[]","downloads desc") else if(sortMode==2) appendQueryParameter("sort[]","date desc") }.build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
@@ -133,10 +138,30 @@ class MainActivity : Activity() {
   }
  }
  private fun toggleFullscreen(){
-  val decor=window.decorView
-  val immersive=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-  decor.systemUiVisibility=if(decor.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN!=0) View.SYSTEM_UI_FLAG_VISIBLE else immersive
+  if(!fullscreen){
+   (player.parent as? ViewGroup)?.removeView(player)
+   requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+   player.layoutParams=ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
+   setContentView(FrameLayout(this).apply{addView(player,FrameLayout.LayoutParams(-1,-1))})
+   window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+   fullscreen=true
+  }else{exitFullscreen()}
  }
+ private fun exitFullscreen(){
+  if(!fullscreen)return
+  (player.parent as? ViewGroup)?.removeView(player)
+  requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+  player.layoutParams=LinearLayout.LayoutParams(-1,dp(220))
+  mainScroll.post { 
+   val root=mainScroll.getChildAt(0) as? LinearLayout
+   if(root!=null){val index=root.indexOfChild(info);root.addView(player,index)}
+   setContentView(mainScroll)
+   window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_VISIBLE
+  }
+  fullscreen=false
+ }
+ override fun onBackPressed(){if(fullscreen){exitFullscreen()}else{super.onBackPressed()}}
+
 
  private fun playUrl(raw:String){
   val u=runCatching{Uri.parse(raw.trim())}.getOrNull()
