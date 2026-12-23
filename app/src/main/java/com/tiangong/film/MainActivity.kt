@@ -114,7 +114,25 @@ class MainActivity : Activity() {
      var count=0
      for(i in 0 until docs.length()){
       val item=docs.optJSONObject(i) ?: continue
-      val type=item.optString("media_type");if(type!="movie" && type!="tv")continue
+      val type=item.optString("media_type")
+      if(type=="person"){
+       val actor=item.optString("name").ifBlank{"未命名演员"}
+       val known=item.optJSONArray("known_for")
+       val works=ArrayList<String>()
+       if(known!=null)for(k in 0 until known.length()){
+        val work=known.optJSONObject(k) ?: continue
+        if(work.optBoolean("adult",false))continue
+        val workType=work.optString("media_type")
+        if(workType!="movie" && workType!="tv")continue
+        val workTitle=work.optString("title",work.optString("name",""))
+        if(workTitle.isNotBlank())works.add(workTitle)
+       }
+       results.addView(btn("演员 · "+actor){showPersonDetails(item)})
+       if(works.isNotEmpty())results.addView(text("代表作品："+works.distinct().take(5).joinToString("、"),12f))
+       count++
+       continue
+      }
+      if(type!="movie" && type!="tv")continue
       if(item.optBoolean("adult",false))continue
       val genres=item.optJSONArray("genre_ids");var animation=false
       if(genres!=null)for(g in 0 until genres.length())if(genres.optInt(g)==16)animation=true
@@ -141,7 +159,24 @@ class MainActivity : Activity() {
  private fun showCatalogDetails(item:JSONObject){
   val title=item.optString("title",item.optString("name","影片"))
   val body=item.optString("overview").ifBlank{"暂无简介"}
-  AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("知道了",null).show()
+  val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
+  val language=item.optString("original_language").uppercase()
+  val details=listOf(date,language,body).filter{it.isNotBlank()}.joinToString("\n\n")
+  AlertDialog.Builder(this).setTitle(title).setMessage(details).setPositiveButton("关闭",null).show()
+ }
+ private fun showPersonDetails(item:JSONObject){
+  val name=item.optString("name","演员")
+  val known=item.optJSONArray("known_for")
+  val works=ArrayList<String>()
+  if(known!=null)for(i in 0 until known.length()){
+   val work=known.optJSONObject(i) ?: continue
+   if(work.optBoolean("adult",false))continue
+   val title=work.optString("title",work.optString("name",""))
+   if(title.isNotBlank())works.add(title)
+  }
+  val bio=item.optString("known_for_department").ifBlank{"演职人员"}
+  val details=bio+"\n\n代表作品："+works.distinct().joinToString("、").ifBlank{"暂无资料"}
+  AlertDialog.Builder(this).setTitle(name).setMessage(details).setPositiveButton("关闭",null).show()
  }
  private fun loadMoreArchiveResults(){
   if(lastSearchQuery.isBlank()){toast("请先搜索关键词");return}
