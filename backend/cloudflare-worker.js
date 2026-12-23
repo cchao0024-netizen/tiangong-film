@@ -41,9 +41,14 @@ export default {
       if (query.length < 1 || query.length > 120) return json({ error: "invalid_query", message: "q must be 1-120 characters" }, 400);
       const target = new URL("https://api.themoviedb.org/3/search/movie");
       target.search = new URLSearchParams({ query, include_adult: "true", language: "zh-CN", page: String(page) });
-      const upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+      let upstream;
+      try {
+        upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+      } catch {
+        return json({ error: "metadata_upstream_unavailable" }, 502, { "cache-control": "no-store" });
+      }
       const body = await upstream.text();
-      if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502);
+      if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502, { "cache-control": "no-store" });
       let payload;
       try { payload = JSON.parse(body); } catch { return json({ error: "invalid_upstream_response" }, 502); }
       const results = (payload.results || []).filter(item =>
@@ -55,9 +60,14 @@ export default {
     if (match) {
       const target = new URL(`https://api.themoviedb.org/3/movie/${match[1]}`);
       target.search = new URLSearchParams({ language: "zh-CN", append_to_response: "release_dates" });
-      const upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+      let upstream;
+      try {
+        upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+      } catch {
+        return json({ error: "metadata_upstream_unavailable" }, 502, { "cache-control": "no-store" });
+      }
       const body = await upstream.text();
-      if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502);
+      if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502, { "cache-control": "no-store" });
       return new Response(body, { status: 200, headers: JSON_HEADERS });
     }
     return json({ error: "not_found" }, 404);
