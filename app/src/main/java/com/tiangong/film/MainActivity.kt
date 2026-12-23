@@ -53,6 +53,7 @@ class MainActivity : Activity() {
  private var lastSortMode=0
  private var tmdbPage=1
  private var tmdbTotalPages=1
+ private var tmdbLoading=false
  private var tmdbQuery=""
  private var tmdbYear=""
  private var tmdbLanguage=""
@@ -129,10 +130,13 @@ class MainActivity : Activity() {
  }
  private fun loadMoreTmdbResults(){
   if(tmdbQuery.isBlank()){toast("请先搜索关键词");return}
+  if(tmdbLoading){toast("正在查询，请稍候");return}
   if(tmdbPage>=tmdbTotalPages){toast("已经没有更多结果");return}
   tmdbPage++;fetchTmdbPage(append=true)
  }
  private fun fetchTmdbPage(append:Boolean){
+  if(tmdbLoading){toast("正在查询，请稍候");return}
+  tmdbLoading=true
   val q=tmdbQuery;val page=tmdbPage;val token=++searchRequestId
   val key=prefs.getString("tmdb_api_key","") ?: ""
   thread {
@@ -152,6 +156,7 @@ class MainActivity : Activity() {
     val total=response.optInt("total_pages",1)
     runOnUiThread{
      if(token!=searchRequestId)return@runOnUiThread
+     tmdbLoading=false
      if(!append)results.removeAllViews()
      tmdbTotalPages=total
      var count=0
@@ -188,7 +193,7 @@ class MainActivity : Activity() {
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
      if(tmdbPage<tmdbTotalPages)results.addView(btn("加载更多结果"){loadMoreTmdbResults()})
     }
-   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text(e.message?.take(220) ?: "资料库查询失败，请检查网络后重试。"))}}}
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){tmdbLoading=false;if(!append)results.removeAllViews();results.addView(text(e.message?.take(220) ?: "资料库查询失败，请检查网络后重试。"));results.addView(btn("重试本页"){fetchTmdbPage(append)})}}}
   }
  }
  private fun loadPoster(view:ImageView,path:String){
