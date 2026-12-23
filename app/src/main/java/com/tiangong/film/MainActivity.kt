@@ -99,6 +99,7 @@ class MainActivity : Activity() {
   col.addView(seekButtons)
   col.addView(btn("全屏 / 退出全屏"){toggleFullscreen()})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
+  col.addView(btn("继续上次播放"){resumeLastPlayback()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("",13f)
   scroll=ScrollView(this).apply{addView(col)};mainScroll=scroll;setContentView(scroll)
@@ -388,6 +389,7 @@ class MainActivity : Activity() {
   }
  }
  override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);player.keepScreenOn=false}}
+ override fun onStop(){if(::player.isInitialized && player.isPlaying){savePlaybackProgress();player.pause()};super.onStop()}
  override fun onResume(){super.onResume();if(::player.isInitialized && player.isPlaying){playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000);playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)}}
  private fun savePlaybackProgress(){
   if(!::player.isInitialized || activePlaybackUri.isBlank())return
@@ -478,6 +480,17 @@ class MainActivity : Activity() {
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)}}}
+ private fun resumeLastPlayback(){
+  val raw=prefs.getString("last_uri","") ?: ""
+  if(raw.isBlank()){toast("暂无上次播放记录");return}
+  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  var title="上次播放的视频"
+  for(i in 0 until history.length()){
+   val item=history.optJSONObject(i) ?: continue
+   if(item.optString("uri")==raw){title=item.optString("title",title);break}
+  }
+  runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("上次播放地址无法打开，请重新选择视频")}
+ }
  private fun showHistory(){
   results.removeAllViews()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
