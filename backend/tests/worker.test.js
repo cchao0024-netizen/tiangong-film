@@ -61,3 +61,30 @@ test("unknown route and unsupported method are rejected", async () => {
   assert.equal((await worker.fetch(request("/missing"), { TMDB_READ_TOKEN: "x" })).status, 404);
   assert.equal((await worker.fetch(request("/health", "POST"), {})).status, 405);
 });
+
+test("upstream network failure returns a controlled 502 without cache", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("socket details must not leak"); };
+  try {
+    const response = await worker.fetch(request("/v1/search/movie?q=test"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.equal(body.error, "metadata_upstream_unavailable");
+    assert.equal(JSON.stringify(body).includes("socket details"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("upstream rate limit is surfaced as 429 and not cached", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("rate limited", { status: 429 });
+  try {
+    const response = await worker.fetch(request("/v1/search/movie?q=test"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
