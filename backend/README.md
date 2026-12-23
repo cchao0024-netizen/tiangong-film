@@ -26,3 +26,18 @@
 - 示例使用宽松 CORS 以便 Android 客户端调用。若同时部署 Web 前端，应将其收紧为实际域名。
 - 上线前应在 Cloudflare 配置用量/速率限制与监控。不要将 TMDB token 作为查询参数传给客户端。
 - Android 当前版本尚未接入 Worker URL；部署完成后还需把实际 Worker 域名配置进客户端，再生成下一版 APK。
+
+
+## GitHub Actions 部署（可选）
+
+仓库新增手动工作流 `.github/workflows/deploy-metadata-worker.yml`。在 GitHub 仓库 Settings → Secrets and variables → Actions 添加：
+
+- `CF_API_TOKEN`：具有 Workers Scripts 编辑权限的 Cloudflare API Token。
+- `CF_ACCOUNT_ID`：Cloudflare Account ID。
+- `TMDB_READ_TOKEN`：TMDB API Read Access Token。
+
+然后在 Actions 中运行 **Deploy TianGong Film metadata Worker**。工作流会部署 Worker 并把 TMDB token 写入 Cloudflare Worker Secret，不会写入仓库文件或日志。
+
+部署成功后，Cloudflare 会显示 Worker URL，例如 `https://tiangong-film-metadata.<你的账号子域>.workers.dev`。把这个完整 URL 保存为 GitHub Actions Secret：`METADATA_BASE_URL`，再运行 Android build 工作流，APK 才会将搜索请求发往自己的后台。
+
+如果尚未设置 `METADATA_BASE_URL`，APK 仍可播放本地视频和导入的授权播放列表，但在线资料搜索会显示“在线资料服务尚未部署”。
