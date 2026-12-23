@@ -26,6 +26,7 @@ class MainActivity : Activity() {
  private var fullscreen=false
  private lateinit var search: EditText
  private lateinit var yearFilter: EditText
+ private lateinit var languageFilter: EditText
  private lateinit var tmdbKey: EditText
  private lateinit var scroll: ScrollView
  private var requestId=0
@@ -37,6 +38,7 @@ class MainActivity : Activity() {
  private var tmdbTotalPages=1
  private var tmdbQuery=""
  private var tmdbYear=""
+ private var tmdbLanguage=""
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -49,6 +51,8 @@ class MainActivity : Activity() {
   col.addView(search)
   yearFilter=EditText(this).apply{hint="年份筛选（可留空，例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1}
   col.addView(yearFilter)
+  languageFilter=EditText(this).apply{hint="语言筛选（en / ja / ko / zh，可留空）";maxLines=1}
+  col.addView(languageFilter)
   col.addView(btn("搜索影视资料"){searchPublicFilms()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
   col.addView(btn("资料库设置"){showCatalogSettings()})
@@ -65,7 +69,7 @@ class MainActivity : Activity() {
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("",13f)
-  scroll=ScrollView(this).apply{addView(col)};setContentView(scroll)
+  scroll=ScrollView(this).apply{addView(col)};mainScroll=scroll;setContentView(scroll)
   if(!prefs.getBoolean("adult_gate_confirmed",false)) showAdultGate()
 
  }
@@ -86,7 +90,7 @@ class MainActivity : Activity() {
   val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
   val key=prefs.getString("tmdb_api_key","") ?: ""
   if(key.isBlank()){showCatalogSettings();return}
-  tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
+  tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
  private fun loadMoreTmdbResults(){
   if(tmdbQuery.isBlank()){toast("请先搜索关键词");return}
@@ -118,6 +122,8 @@ class MainActivity : Activity() {
       val title=item.optString("title",item.optString("name",""));if(title.isBlank())continue
       val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
       if(tmdbYear.isNotBlank() && date!=tmdbYear)continue
+      val language=item.optString("original_language").lowercase()
+      if(tmdbLanguage.isNotBlank() && language!=tmdbLanguage)continue
       val overview=item.optString("overview")
       val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
       line.addView(btn(title){showCatalogDetails(item)},LinearLayout.LayoutParams(0,dp(52),1f))
@@ -126,7 +132,7 @@ class MainActivity : Activity() {
       if(date.isNotBlank() || overview.isNotBlank())results.addView(text(listOf(type.uppercase(),date,overview).filter{it.isNotBlank()}.joinToString(" · "),12f))
       count++
      }
-     if(!append && count==0)results.addView(text(if(tmdbYear.isNotBlank()) "没有找到 "+tmdbYear+" 年符合条件的影视资料。" else "没有找到符合条件的影视资料。",14f))
+     if(!append && count==0)results.addView(text("没有找到符合年份和语言条件的影视资料。",14f))
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
     }
    }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
@@ -272,7 +278,7 @@ class MainActivity : Activity() {
   player.layoutParams=LinearLayout.LayoutParams(-1,dp(220))
   mainScroll.post { 
    val root=mainScroll.getChildAt(0) as? LinearLayout
-   if(root!=null){val index=root.indexOfChild(info);root.addView(player,index)}
+   if(root!=null){val index=root.indexOfChild(player).takeIf{it>=0} ?: root.childCount;root.addView(player,index)}
    setContentView(mainScroll)
    window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_VISIBLE
   }
