@@ -1,0 +1,65 @@
+/**
+ * TianGong Film metadata gateway (Cloudflare Workers)
+ *
+ * Configure secret TMDB_READ_TOKEN in the Worker environment.
+ * The token stays server-side; Android clients never receive it.
+ *
+ * Routes:
+ *   GET /health
+ *   GET /v1/search/movie?q=<query>&page=1
+ *   GET /v1/movie/<tmdb-id>
+ */
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, OPTIONS",
+  "access-control-allow-headers": "Content-Type",
+  "cache-control": "public, max-age=60"
+};
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...JSON_HEADERS, ...headers }
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: JSON_HEADERS });
+    }
+    if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    if (url.pathname === "/health") {
+      return json({ ok: true, service: "tiangong-film-metadata", credentialConfigured: Boolean(env.TMDB_READ_TOKEN) });
+    }
+    if (!env.TMDB_READ_TOKEN) return json({ error: "metadata_service_not_configured" }, 503);
+    if (url.pathname === "/v1/search/movie") {
+      const query = (url.searchParams.get("q") || "").trim();
+      const page = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1));
+      if (query.length < 1 || query.length > 120) return json({ error: "invalid_query", message: "q must be 1-120 characters" }, 400);
+      const target = new URL("https://api.themoviedb.org/3/search/movie");
+      target.search = new URLSearchParams({ query, include_adult: "true", language: "zh-CN", page: String(page) });
+      const upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+      const body = await upstream.text();
+      if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502);
+      let payload;
+      try { payload = JSON.parse(body); } catch { return json({ error: "invalid_upstream_response" }, 502); }
+      const results = (payload.results || []).filter(item =>
+        item && item.adult === true && !((item.genre_ids || []).includes(16))
+      );
+      return json({ page: payload.page || page, total_pages: payload.total_pages || 1, total_results: results.length, results });
+    }
+    const match = url.pathname.match(/^\/v1\/movie\/(\d+)$/);
+    if (match) {
+      const target = new URL(`https://api.themoviedb.org/3/movie/${match[1]}`);
+      target.search = new URLSearchParams({ language: "zh-CN", append_to_response: "release_dates" });
+      const upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+      const body = await upstream.text();
+      if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502);
+      return new Response(body, { status: 200, headers: JSON_HEADERS });
+    }
+    return json({ error: "not_found" }, 404);
+  }
+};
