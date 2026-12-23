@@ -137,7 +137,7 @@ class MainActivity : Activity() {
   val key=prefs.getString("tmdb_api_key","") ?: ""
   thread {
    try{
-    val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","false").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
+    val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","true").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
     val response=JSONObject(body);val docs=response.optJSONArray("results") ?: JSONArray()
@@ -150,25 +150,9 @@ class MainActivity : Activity() {
      for(i in 0 until docs.length()){
       val item=docs.optJSONObject(i) ?: continue
       val type=item.optString("media_type")
-      if(type=="person"){
-       val actor=item.optString("name").ifBlank{"未命名演员"}
-       val known=item.optJSONArray("known_for")
-       val works=ArrayList<String>()
-       if(known!=null)for(k in 0 until known.length()){
-        val work=known.optJSONObject(k) ?: continue
-        if(work.optBoolean("adult",false))continue
-        val workType=work.optString("media_type")
-        if(workType!="movie" && workType!="tv")continue
-        val workTitle=work.optString("title",work.optString("name",""))
-        if(workTitle.isNotBlank())works.add(workTitle)
-       }
-       results.addView(btn("演员 · "+actor){showPersonDetails(item)})
-       if(works.isNotEmpty())results.addView(text("代表作品："+works.distinct().take(5).joinToString("、"),12f))
-       count++
-       continue
-      }
-      if(type!="movie" && type!="tv")continue
-      if(item.optBoolean("adult",false))continue
+      if(type=="person")continue
+      if(type!="movie")continue
+      if(!item.optBoolean("adult",false))continue
       val genres=item.optJSONArray("genre_ids");var animation=false
       if(genres!=null)for(g in 0 until genres.length())if(genres.optInt(g)==16)animation=true
       if(animation)continue
