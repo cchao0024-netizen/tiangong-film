@@ -37,6 +37,7 @@ class MainActivity : Activity() {
   col.addView(url); col.addView(btn("播放网络视频"){playUrl(url.text.toString())})
   col.addView(btn("选择手机本地视频"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="video/*"};startActivityForResult(i,pickVideo)})
   player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
+  player.setMediaController(MediaController(this).apply{setAnchorView(player)})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("提示：仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
@@ -110,6 +111,6 @@ class MainActivity : Activity() {
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);startPlayback(uri)}}}
- private fun showHistory(){val last=prefs.getString("last_uri",null);if(last.isNullOrBlank())toast("暂无播放历史") else {url.setText(last);toast("已载入上次播放地址")}}
+ private fun showHistory(){val last=prefs.getString("last_uri",null);if(last.isNullOrBlank())toast("暂无播放历史") else {url.setText(last);playUrl(last);toast("正在恢复上次播放")}}
  private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
 }
