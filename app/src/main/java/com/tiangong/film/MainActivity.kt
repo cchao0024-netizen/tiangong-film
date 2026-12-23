@@ -63,6 +63,7 @@ class MainActivity : Activity() {
  private val movieDetailCache=object:LinkedHashMap<String,JSONObject>(24,0.75f,true){override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JSONObject>?):Boolean=size>60}
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
+ private val pickPlaylist = 4103
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
  private fun text(s:String,size:Float=16f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.DKGRAY);setPadding(4,dp(8),4,dp(8))}
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
@@ -90,6 +91,8 @@ class MainActivity : Activity() {
   url=EditText(this).apply{hint="视频地址";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI}
   col.addView(url); col.addView(btn("播放网络视频"){playUrl(url.text.toString())})
   col.addView(btn("选择手机本地视频"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="video/*"};startActivityForResult(i,pickVideo)})
+  col.addView(btn("导入授权播放列表（M3U）"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="*/*"};startActivityForResult(i,pickPlaylist)})
+  col.addView(btn("打开已导入播放列表"){showPlaylist()})
   player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
   player.setMediaController(MediaController(this).apply{setAnchorView(player)})
   progressLabel=text("00:00 / 00:00",12f);col.addView(progressLabel)
@@ -530,7 +533,42 @@ class MainActivity : Activity() {
   info.text="正在加载视频…";player.setVideoURI(u);player.post{scroll.smoothScrollTo(0,player.top)}
  }
  @Deprecated("Deprecated in Android")
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)}}}
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return;data?.data?.let{uri->when(requestCode){pickVideo->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)};pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}}}}
+ private fun importPlaylist(uri:Uri){
+  thread {
+   try{
+    val raw=contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()} ?: throw IllegalStateException("无法读取播放列表文件")
+    val entries=JSONArray();var title="未命名视频"
+    for(lineRaw in raw.lines()){
+     val line=lineRaw.trim();if(line.isBlank())continue
+     if(line.startsWith("#EXTINF",true)){title=line.substringAfter(',',"未命名视频").trim().ifBlank{"未命名视频"};continue}
+     if(line.startsWith("#"))continue
+     val video=runCatching{Uri.parse(line)}.getOrNull() ?: continue
+     if(video.scheme!="https" || video.host.isNullOrBlank())continue
+     entries.put(JSONObject().put("title",title).put("uri",video.toString()))
+     title="未命名视频"
+    }
+    runOnUiThread{
+     if(entries.length()==0){toast("没有找到有效的 HTTPS 视频地址");return@runOnUiThread}
+     prefs.edit().putString("playlist_json",entries.toString()).apply()
+     toast("已导入 "+entries.length()+" 条授权播放地址")
+     showPlaylist()
+    }
+   }catch(e:Exception){runOnUiThread{toast(e.message ?: "播放列表导入失败")}}
+  }
+ }
+ private fun showPlaylist(){
+  results.removeAllViews()
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  if(entries.length()==0){results.addView(text("暂无已导入的播放列表"));return}
+  results.addView(text("已导入 "+entries.length()+" 条播放地址",13f))
+  results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
+  for(i in 0 until entries.length()){
+   val item=entries.optJSONObject(i) ?: continue
+   val title=item.optString("title","视频");val raw=item.optString("uri")
+   results.addView(btn("▶  "+title){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
+  }
+ }
  private fun resumeLastPlayback(){
   val raw=prefs.getString("last_uri","") ?: ""
   if(raw.isBlank()){toast("暂无上次播放记录");return}
