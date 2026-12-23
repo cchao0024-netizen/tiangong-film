@@ -5,26 +5,82 @@ import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
+import android.view.View
 import android.widget.*
 import android.text.InputType
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
  private lateinit var url: EditText
  private lateinit var player: VideoView
  private lateinit var info: TextView
+ private lateinit var results: LinearLayout
+ private lateinit var search: EditText
+ private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
+ private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
  private fun text(s:String,size:Float=16f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.DKGRAY);setPadding(4,dp(8),4,dp(8))}
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
  override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
   val col=LinearLayout(this).apply{orientation=1;setPadding(dp(16),dp(16),dp(16),dp(12));setBackgroundColor(Color.rgb(247,249,252))}
-  col.addView(text("天工影视",28f)); col.addView(text("正版影视发现 · 网络视频播放",14f))
-  val search=EditText(this).apply{hint="搜索电影、电视剧或纪录片";maxLines=1}
-  col.addView(search); col.addView(btn("搜索公开影视资料"){val q=search.text.toString().trim();if(q.isEmpty()) toast("请输入片名") else {val u=Uri.parse("https://archive.org/advancedsearch.php").buildUpon().appendQueryParameter("q","title:($q) AND mediatype:(movies)").appendQueryParameter("fl[]","identifier,title").appendQueryParameter("rows","25").appendQueryParameter("output","json").build();startActivity(Intent(Intent.ACTION_VIEW,u))}})
-  col.addView(text("播放网络视频",19f));url=EditText(this).apply{hint="粘贴有权播放的 HTTPS MP4 视频地址";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI};col.addView(url)
-  col.addView(btn("播放"){play()});player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
-  col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()});info=text("仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
+  col.addView(text("天工影视",28f)); col.addView(text("正版影视发现 · 本地与网络视频播放",14f))
+  search=EditText(this).apply{hint="搜索公版电影、纪录片";maxLines=1}
+  col.addView(search); col.addView(btn("搜索公开影视资料"){searchPublicFilms()})
+  col.addView(text("搜索结果",19f))
+  results=LinearLayout(this).apply{orientation=1}
+  col.addView(results)
+  col.addView(text("播放网络视频",19f))
+  url=EditText(this).apply{hint="粘贴你有权播放的 HTTPS MP4 / HLS 地址";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI}
+  col.addView(url); col.addView(btn("播放网络视频"){playUrl(url.text.toString())})
+  col.addView(btn("选择手机本地视频"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="video/*"};startActivityForResult(i,pickVideo)})
+  player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
+  col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
+  col.addView(btn("播放历史"){showHistory()})
+  info=text("提示：仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
   setContentView(ScrollView(this).apply{addView(col)})
  }
- private fun play(){val u=runCatching{Uri.parse(url.text.toString().trim())}.getOrNull();if(u==null||u.scheme!="https"||u.host.isNullOrBlank()){toast("请输入有效的 HTTPS 视频地址");return};player.setVideoURI(u);player.setOnPreparedListener{it.isLooping=false;player.start();info.text="正在播放"};player.setOnErrorListener{_,_,_->info.text="播放失败：地址可能不支持直接播放";true};info.text="正在加载…"}
+ private fun searchPublicFilms(){
+  val q=search.text.toString().trim()
+  if(q.isEmpty()){toast("请输入片名");return}
+  results.removeAllViews();results.addView(text("正在搜索公开影视资料…",14f))
+  thread {
+   try {
+    val query="title:($q) AND mediatype:(movies)"
+    val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
+      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier,title")
+      .appendQueryParameter("rows","20").appendQueryParameter("output","json").build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
+    val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
+    val docs=JSONObject(body).getJSONObject("response").getJSONArray("docs")
+    runOnUiThread {
+     results.removeAllViews()
+     if(docs.length()==0){results.addView(text("没有找到公开资料，请尝试其他关键词。"));return@runOnUiThread}
+     for(i in 0 until docs.length()){
+      val item=docs.getJSONObject(i);val id=item.optString("identifier");val title=item.optString("title",id)
+      results.addView(btn(title){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://archive.org/details/"+Uri.encode(id))))})
+     }
+     info.text="找到 ${docs.length()} 条公开影视资料。点击条目查看来源及授权信息。"
+    }
+   } catch(e:Exception){runOnUiThread{results.removeAllViews();results.addView(text("搜索失败：请检查网络后重试。"));info.text=e.localizedMessage ?: "网络错误"}}
+  }
+ }
+ private fun playUrl(raw:String){
+  val u=runCatching{Uri.parse(raw.trim())}.getOrNull()
+  if(u==null||u.scheme!="https"||u.host.isNullOrBlank()){toast("请输入有效的 HTTPS 视频地址");return}
+  startPlayback(u)
+ }
+ private fun startPlayback(u:Uri){
+  player.setVideoURI(u)
+  player.setOnPreparedListener{it.isLooping=false;player.start();info.text="正在播放：${u.lastPathSegment ?: "视频"}"}
+  player.setOnErrorListener{_,_,_->info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  prefs.edit().putString("last_uri",u.toString()).apply()
+  info.text="正在加载视频…"
+ }
+ @Deprecated("Deprecated in Android")
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);startPlayback(uri)}}}
+ private fun showHistory(){val last=prefs.getString("last_uri",null);if(last.isNullOrBlank())toast("暂无播放历史") else {url.setText(last);toast("已载入上次播放地址")}}
  private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
 }
