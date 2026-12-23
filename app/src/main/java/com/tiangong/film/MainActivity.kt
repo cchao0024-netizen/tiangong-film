@@ -29,6 +29,7 @@ class MainActivity : Activity() {
   col.addView(text("天工影视",28f)); col.addView(text("正版影视发现 · 本地与网络视频播放",14f))
   search=EditText(this).apply{hint="搜索公版电影、纪录片";maxLines=1}
   col.addView(search); col.addView(btn("搜索公开影视资料"){searchPublicFilms()})
+  col.addView(btn("我的收藏"){showFavorites()})
   col.addView(text("搜索结果",19f))
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
   col.addView(btn("选择手机本地视频"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="video/*"};startActivityForResult(i,pickVideo)})
   player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
   player.setMediaController(MediaController(this).apply{setAnchorView(player)})
+  col.addView(btn("全屏 / 退出全屏"){toggleFullscreen()})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("提示：仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
@@ -61,7 +63,10 @@ class MainActivity : Activity() {
      if(docs.length()==0){results.addView(text("没有找到公开资料，请尝试其他关键词。"));return@runOnUiThread}
      for(i in 0 until docs.length()){
       val item=docs.getJSONObject(i);val id=item.optString("identifier");val title=item.optString("title",id)
-      results.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)})
+      val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+      line.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)},LinearLayout.LayoutParams(0,dp(52),1f))
+      line.addView(btn(if(isFavorite(id)) "★" else "☆"){toggleFavorite(id,title);toast(if(isFavorite(id)) "已收藏" else "已取消收藏")})
+      results.addView(line)
      }
      info.text="找到 ${docs.length()} 条公开影视资料。点击条目查看来源及授权信息。"
     }
@@ -95,6 +100,32 @@ class MainActivity : Activity() {
     runOnUiThread { info.text="已找到视频：$title"; startPlayback(stream) }
    } catch(e:Exception){runOnUiThread{info.text="无法直接播放：${e.localizedMessage ?: "来源不可用"}";toast("该条目没有可用的直播放文件")}}
   }
+ }
+
+
+ private fun favorites():MutableSet<String> = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
+ private fun isFavorite(id:String)=favorites().any{it.substringBefore("|")==id}
+ private fun toggleFavorite(id:String,title:String){
+  val set=favorites(); val old=set.firstOrNull{it.substringBefore("|")==id}
+  if(old!=null)set.remove(old) else set.add(id+"|"+title.replace("|"," "))
+  prefs.edit().putStringSet("favorites",set).apply()
+ }
+ private fun showFavorites(){
+  results.removeAllViews()
+  val list=favorites()
+  if(list.isEmpty()){results.addView(text("还没有收藏影片。搜索结果旁边的星标可以收藏。"));return}
+  for(entry in list){
+   val id=entry.substringBefore("|");val title=entry.substringAfter("|",id)
+   val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+   line.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn("取消收藏"){toggleFavorite(id,title);showFavorites()})
+   results.addView(line)
+  }
+ }
+ private fun toggleFullscreen(){
+  val decor=window.decorView
+  val immersive=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+  decor.systemUiVisibility=if(decor.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN!=0) View.SYSTEM_UI_FLAG_VISIBLE else immersive
  }
 
  private fun playUrl(raw:String){
