@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.view.View
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
@@ -143,17 +144,35 @@ class MainActivity : Activity() {
       val language=item.optString("original_language").lowercase()
       if(tmdbLanguage.isNotBlank() && language!=tmdbLanguage)continue
       val overview=item.optString("overview")
-      val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
-      line.addView(btn(title){showCatalogDetails(item)},LinearLayout.LayoutParams(0,dp(52),1f))
-      line.addView(btn(if(isFavorite(item.optString("id"))) "★" else "☆"){toggleFavorite(item.optString("id"),title)})
-      results.addView(line)
-      if(date.isNotBlank() || overview.isNotBlank())results.addView(text(listOf(type.uppercase(),date,overview).filter{it.isNotBlank()}.joinToString(" · "),12f))
+      val card=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(0,dp(6),0,dp(6))}
+      val poster=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.LTGRAY)}
+      card.addView(poster,LinearLayout.LayoutParams(dp(88),dp(128)))
+      val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
+      details.addView(btn(title){showCatalogDetails(item)})
+      details.addView(text(listOf(type.uppercase(),date,language.uppercase()).filter{it.isNotBlank()}.joinToString(" · "),12f))
+      details.addView(text(overview,12f))
+      details.addView(btn(if(isFavorite(item.optString("id"))) "★ 已收藏" else "☆ 收藏"){toggleFavorite(item.optString("id"),title)})
+      card.addView(details,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+      results.addView(card)
+      loadPoster(poster,item.optString("poster_path"))
       count++
      }
      if(!append && count==0)results.addView(text("没有找到符合年份和语言条件的影视资料。",14f))
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
     }
    }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
+  }
+ }
+ private fun loadPoster(view:ImageView,path:String){
+  if(path.isBlank())return
+  val imageUrl="https://image.tmdb.org/t/p/w185"+path
+  thread {
+   try{
+    val conn=(URL(imageUrl).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=12000}
+    val bitmap=conn.inputStream.use{BitmapFactory.decodeStream(it)}
+    conn.disconnect()
+    if(bitmap!=null)runOnUiThread{view.setImageBitmap(bitmap)}
+   }catch(_:Exception){}
   }
  }
  private fun showCatalogDetails(item:JSONObject){
