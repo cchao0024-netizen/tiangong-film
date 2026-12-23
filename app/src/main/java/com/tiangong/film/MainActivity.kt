@@ -373,7 +373,8 @@ class MainActivity : Activity() {
    results.addView(line)
   }
  }
- override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();player.keepScreenOn=false}}
+ override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);player.keepScreenOn=false}}
+ override fun onResume(){super.onResume();if(::player.isInitialized && player.isPlaying){playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)}}
  private fun savePlaybackProgress(){
   if(!::player.isInitialized || activePlaybackUri.isBlank())return
   val position=runCatching{player.currentPosition}.getOrDefault(0)
@@ -388,7 +389,13 @@ class MainActivity : Activity() {
   prefs.edit().putString("history_json",updated.toString()).apply()
  }
  private val progressSaver=object:Runnable{
-  override fun run(){if(::player.isInitialized && player.isPlaying)savePlaybackProgress();playbackHandler.postDelayed(this,5000)}
+  override fun run(){if(::player.isInitialized && player.isPlaying){savePlaybackProgress();playbackHandler.postDelayed(this,5000)}}
+ }
+ private fun clearSavedProgress(uri:String){
+  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val updated=JSONArray()
+  for(i in 0 until history.length()){val item=history.optJSONObject(i) ?: continue;if(item.optString("uri")==uri){item.put("position_ms",0);item.put("duration_ms",0)};updated.put(item)}
+  prefs.edit().putString("history_json",updated.toString()).apply()
  }
  private fun toggleFullscreen(){
   if(!fullscreen){
@@ -433,7 +440,7 @@ class MainActivity : Activity() {
    if(pendingResumeMs>5000 && duration>0 && pendingResumeMs<duration-5000){player.seekTo(pendingResumeMs);info.text="已恢复上次进度：${pendingResumeMs/60000} 分钟"}else{info.text="正在播放：${title}"}
    player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)
   }
-  player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);info.text="播放完成：${title}"}
+  player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);clearSavedProgress(raw);info.text="播放完成：${title}"}
   player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",raw).apply()
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
