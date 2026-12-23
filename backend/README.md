@@ -4,8 +4,10 @@
 
 ## 一次性部署（维护者操作）
 
+注意：仓库中的 Worker 文件名为 `backend/cloudflare-worker.js`，不要按旧版示例寻找 `worker.js`。
+
 1. 在 Cloudflare 创建一个 Worker，名称例如 `tiangong-film-metadata`。
-2. 将 `worker.js` 全部内容粘贴到 Worker 编辑器并部署。
+2. 将 `backend/cloudflare-worker.js` 全部内容粘贴到 Worker 编辑器并部署。
 3. 在 Worker 的 Settings → Variables and Secrets 中新增 **Secret**：
    - 名称：`TMDB_READ_TOKEN`
    - 值：TMDB 账户生成的 API Read Access Token（不要放进 Android、GitHub 源码或公开变量）。
@@ -25,7 +27,7 @@
 - 成人标记和类型信息取决于上游资料完整度；不得据此宣称覆盖全部影片。
 - 示例使用宽松 CORS 以便 Android 客户端调用。若同时部署 Web 前端，应将其收紧为实际域名。
 - 上线前应在 Cloudflare 配置用量/速率限制与监控。不要将 TMDB token 作为查询参数传给客户端。
-- Android 当前版本尚未接入 Worker URL；部署完成后还需把实际 Worker 域名配置进客户端，再生成下一版 APK。
+- Android 客户端已改为通过 `METADATA_BASE_URL` 调用 Worker；只有在构建时配置该地址，APK 才能使用在线搜索。
 
 
 ## GitHub Actions 部署（可选）
