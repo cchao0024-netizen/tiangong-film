@@ -350,11 +350,11 @@ class MainActivity : Activity() {
  private fun showFavorites(){
   results.removeAllViews()
   val list=favorites()
-  if(list.isEmpty()){results.addView(text("还没有收藏影片。搜索结果旁边的星标可以收藏。"));return}
+  if(list.isEmpty()){results.addView(text("还没有收藏影片。"));return}
   for(entry in list){
    val id=entry.substringBefore("|");val title=entry.substringAfter("|",id)
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
-   line.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn(title){toast("已收藏资料条目；该条目没有保存可播放视频地址。")},LinearLayout.LayoutParams(0,dp(52),1f))
    line.addView(btn("取消收藏"){toggleFavorite(id,title);showFavorites()})
    results.addView(line)
   }
@@ -412,12 +412,16 @@ class MainActivity : Activity() {
   results.removeAllViews()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   if(history.length()==0){results.addView(text("暂无播放历史"));return}
+  results.addView(btn("清空播放历史"){
+   AlertDialog.Builder(this).setMessage("确定清空全部播放历史？").setNegativeButton("取消",null)
+    .setPositiveButton("清空"){_,_->prefs.edit().putString("history_json","[]").remove("last_uri").apply();showHistory()}.show()
+  })
   for(i in 0 until history.length()){
    val item=history.optJSONObject(i) ?: continue
-   val title=item.optString("title","视频");val uri=item.optString("uri")
+   val title=item.optString("title","视频");val raw=item.optString("uri")
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
-   line.addView(btn("▶  "+title){playUrl(uri)},LinearLayout.LayoutParams(0,dp(52),1f))
-   line.addView(btn("填入地址"){url.setText(uri)})
+   line.addView(btn("▶  "+title){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("该播放地址已失效")}},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn("填入地址"){url.setText(raw)})
    results.addView(line)
   }
  }
