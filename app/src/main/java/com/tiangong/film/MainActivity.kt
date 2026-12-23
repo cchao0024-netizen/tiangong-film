@@ -126,7 +126,7 @@ class MainActivity : Activity() {
   val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
   val key=prefs.getString("tmdb_api_key","") ?: ""
   if(key.isBlank()){showCatalogSettings();return}
-  tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
+  tmdbLoading=false;tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
  private fun loadMoreTmdbResults(){
   if(tmdbQuery.isBlank()){toast("请先搜索关键词");return}
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
   val key=prefs.getString("tmdb_api_key","") ?: ""
   thread {
    try{
-    val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","true").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
+    val uri=Uri.parse("https://api.themoviedb.org/3/search/movie").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","true").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
     val status=conn.responseCode
     val stream=if(status in 200..299)conn.inputStream else conn.errorStream
@@ -163,9 +163,7 @@ class MainActivity : Activity() {
      var adultTaggedCount=0
      for(i in 0 until docs.length()){
       val item=docs.optJSONObject(i) ?: continue
-      val type=item.optString("media_type")
-      if(type=="person")continue
-      if(type!="movie")continue
+      val type="movie"
       if(!item.optBoolean("adult",false))continue
       adultTaggedCount++
       val genres=item.optJSONArray("genre_ids");var animation=false
