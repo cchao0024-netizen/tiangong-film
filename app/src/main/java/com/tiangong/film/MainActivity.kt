@@ -26,6 +26,7 @@ class MainActivity : Activity() {
  private lateinit var search: EditText
  private lateinit var scroll: ScrollView
  private var requestId=0
+ private var searchRequestId=0
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -59,7 +60,9 @@ class MainActivity : Activity() {
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim()
   if(q.isEmpty()){toast("请输入片名");return}
-  results.removeAllViews();results.addView(text("正在搜索公开影视资料…",14f))
+  results.removeAllViews();results.addView(text("正在搜索多个影视资料库…",14f))
+  val searchToken=++searchRequestId
+  searchAdditionalCatalogs(q,searchToken)
   thread {
    try {
     val terms=q.replace("\\"," ").replace("\""," ").split(Regex("\\s+")).filter{it.isNotBlank()}.distinct().take(8)
@@ -92,6 +95,46 @@ class MainActivity : Activity() {
   }
  }
 
+ private fun searchAdditionalCatalogs(keyword:String,token:Int){
+  thread {
+   try{
+    val uri=Uri.parse("https://itunes.apple.com/search").buildUpon().appendQueryParameter("term",keyword).appendQueryParameter("entity","movie").appendQueryParameter("limit","30").build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;setRequestProperty("User-Agent","TiangongFilm/1.0")}
+    val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
+    val items=JSONObject(body).optJSONArray("results") ?: JSONArray()
+    runOnUiThread{
+     if(token!=searchRequestId)return@runOnUiThread
+     results.addView(text("Apple 影视目录 · "+items.length()+" 条",15f))
+     for(i in 0 until items.length()){
+      val item=items.optJSONObject(i) ?: continue
+      val title=item.optString("trackName");if(title.isBlank())continue
+      val preview=item.optString("previewUrl")
+      val detail=listOf(item.optString("artistName"),item.optString("releaseDate").take(4),item.optString("primaryGenreName")).filter{it.isNotBlank()}.joinToString(" · ")
+      results.addView(btn(if(preview.isNotBlank()) "▶ 预告片 · "+title else title){if(preview.isNotBlank())playUrl(preview) else toast("找到影片资料，但该条目没有预告片播放地址")})
+      results.addView(text(detail,12f))
+     }
+    }
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId)results.addView(text("Apple 影视目录暂时不可用。",12f))}}
+  }
+  thread {
+   try{
+    val uri=Uri.parse("https://api.tvmaze.com/search/shows").buildUpon().appendQueryParameter("q",keyword).build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;setRequestProperty("User-Agent","TiangongFilm/1.0")}
+    val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
+    val items=JSONArray(body)
+    runOnUiThread{
+     if(token!=searchRequestId)return@runOnUiThread
+     results.addView(text("TVMaze 剧集目录 · "+items.length()+" 条",15f))
+     for(i in 0 until items.length()){
+      val show=items.optJSONObject(i)?.optJSONObject("show") ?: continue
+      val title=show.optString("name");if(title.isBlank())continue
+      val detail=listOf(show.optString("premiered").take(4),show.optString("type"),show.optString("language")).filter{it.isNotBlank()}.joinToString(" · ")
+      results.addView(btn("剧集资料 · "+title){toast(detail.ifBlank{"已找到剧集资料；该目录不提供视频流"})})
+     }
+    }
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId)results.addView(text("剧集目录暂时不可用。",12f))}}
+  }
+ }
  private fun loadAndPlayArchiveItem(identifier:String,title:String){
   val token=++requestId
   info.text="正在查找可播放的视频文件…"
