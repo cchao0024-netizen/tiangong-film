@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.*
 import android.text.InputType
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -28,7 +29,11 @@ class MainActivity : Activity() {
   val col=LinearLayout(this).apply{orientation=1;setPadding(dp(16),dp(16),dp(16),dp(12));setBackgroundColor(Color.rgb(247,249,252))}
   col.addView(text("天工影视",28f)); col.addView(text("正版影视发现 · 本地与网络视频播放",14f))
   search=EditText(this).apply{hint="搜索公版电影、纪录片";maxLines=1}
-  col.addView(search); col.addView(btn("搜索公开影视资料"){searchPublicFilms()})
+  col.addView(search)
+  val sortSpinner=Spinner(this)
+  sortSpinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("相关度排序","下载量优先","最近添加"))
+  col.addView(sortSpinner)
+  col.addView(btn("搜索公开影视资料"){searchPublicFilms(sortSpinner.selectedItemPosition)})
   col.addView(btn("我的收藏"){showFavorites()})
   col.addView(text("搜索结果",19f))
   results=LinearLayout(this).apply{orientation=1}
@@ -45,7 +50,7 @@ class MainActivity : Activity() {
   info=text("提示：仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
   setContentView(ScrollView(this).apply{addView(col)})
  }
- private fun searchPublicFilms(){
+ private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim()
   if(q.isEmpty()){toast("请输入片名");return}
   results.removeAllViews();results.addView(text("正在搜索公开影视资料…",14f))
@@ -54,7 +59,8 @@ class MainActivity : Activity() {
     val query="title:($q) AND mediatype:(movies)"
     val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
       .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier,title")
-      .appendQueryParameter("rows","20").appendQueryParameter("output","json").build()
+      .appendQueryParameter("rows","20").appendQueryParameter("output","json")
+      .apply { if(sortMode==1) appendQueryParameter("sort[]","downloads desc") else if(sortMode==2) appendQueryParameter("sort[]","date desc") }.build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
     val docs=JSONObject(body).getJSONObject("response").getJSONArray("docs")
@@ -97,7 +103,7 @@ class MainActivity : Activity() {
     if(chosen==null) throw Exception("没有找到可直接播放的 MP4 文件")
     val encoded=chosen.split("/").joinToString("/") { Uri.encode(it) }
     val stream=Uri.parse("https://archive.org/download/"+Uri.encode(identifier)+"/"+encoded)
-    runOnUiThread { info.text="已找到视频：$title"; startPlayback(stream) }
+    runOnUiThread { info.text="已找到视频：$title"; startPlayback(stream,title) }
    } catch(e:Exception){runOnUiThread{info.text="无法直接播放：${e.localizedMessage ?: "来源不可用"}";toast("该条目没有可用的直播放文件")}}
   }
  }
@@ -133,15 +139,35 @@ class MainActivity : Activity() {
   if(u==null||u.scheme!="https"||u.host.isNullOrBlank()){toast("请输入有效的 HTTPS 视频地址");return}
   startPlayback(u)
  }
- private fun startPlayback(u:Uri){
+ private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频"){
   player.setVideoURI(u)
   player.setOnPreparedListener{it.isLooping=false;player.start();info.text="正在播放：${u.lastPathSegment ?: "视频"}"}
   player.setOnErrorListener{_,_,_->info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",u.toString()).apply()
+  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val updated=JSONArray()
+  updated.put(JSONObject().put("title",title).put("uri",u.toString()))
+  for(i in 0 until history.length()){
+   val old=history.optJSONObject(i) ?: continue
+   if(old.optString("uri")!=u.toString() && updated.length()<20) updated.put(old)
+  }
+  prefs.edit().putString("history_json",updated.toString()).apply()
   info.text="正在加载视频…"
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);startPlayback(uri)}}}
- private fun showHistory(){val last=prefs.getString("last_uri",null);if(last.isNullOrBlank())toast("暂无播放历史") else {url.setText(last);playUrl(last);toast("正在恢复上次播放")}}
+ private fun showHistory(){
+  results.removeAllViews()
+  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  if(history.length()==0){results.addView(text("暂无播放历史"));return}
+  for(i in 0 until history.length()){
+   val item=history.optJSONObject(i) ?: continue
+   val title=item.optString("title","视频");val uri=item.optString("uri")
+   val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+   line.addView(btn("▶  "+title){playUrl(uri)},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn("填入地址"){url.setText(uri)})
+   results.addView(line)
+  }
+ }
  private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
 }
