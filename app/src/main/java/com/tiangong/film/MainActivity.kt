@@ -28,6 +28,7 @@ class MainActivity : Activity() {
  private lateinit var search: EditText
  private lateinit var yearFilter: EditText
  private lateinit var languageFilter: EditText
+ private lateinit var countryFilter: EditText
  private lateinit var tmdbKey: EditText
  private lateinit var scroll: ScrollView
  private var requestId=0
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
  private var tmdbQuery=""
  private var tmdbYear=""
  private var tmdbLanguage=""
+ private var tmdbCountry=""
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -54,7 +56,10 @@ class MainActivity : Activity() {
   col.addView(yearFilter)
   languageFilter=EditText(this).apply{hint="语言筛选（en / ja / ko / zh，可留空）";maxLines=1}
   col.addView(languageFilter)
+  countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB，可留空）";maxLines=1}
+  col.addView(countryFilter)
   col.addView(btn("搜索影视资料"){searchPublicFilms()})
+  col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
   col.addView(btn("资料库设置"){showCatalogSettings()})
   
@@ -91,7 +96,7 @@ class MainActivity : Activity() {
   val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
   val key=prefs.getString("tmdb_api_key","") ?: ""
   if(key.isBlank()){showCatalogSettings();return}
-  tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
+  tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
  private fun loadMoreTmdbResults(){
   if(tmdbQuery.isBlank()){toast("请先搜索关键词");return}
@@ -143,6 +148,7 @@ class MainActivity : Activity() {
       if(tmdbYear.isNotBlank() && date!=tmdbYear)continue
       val language=item.optString("original_language").lowercase()
       if(tmdbLanguage.isNotBlank() && language!=tmdbLanguage)continue
+      if(tmdbCountry.isNotBlank() && !matchesCountry(item,tmdbCountry,language))continue
       val overview=item.optString("overview")
       val card=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(0,dp(6),0,dp(6))}
       val poster=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.LTGRAY)}
@@ -157,7 +163,7 @@ class MainActivity : Activity() {
       loadPoster(poster,item.optString("poster_path"))
       count++
      }
-     if(!append && count==0)results.addView(text("没有找到符合年份和语言条件的影视资料。",14f))
+     if(!append && count==0)results.addView(text("没有找到符合年份、语言和地区条件的影视资料。",14f))
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
     }
    }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
@@ -174,6 +180,31 @@ class MainActivity : Activity() {
     if(bitmap!=null)runOnUiThread{view.setImageBitmap(bitmap)}
    }catch(_:Exception){}
   }
+ }
+ private fun matchesCountry(item:JSONObject,country:String,language:String):Boolean{
+  val origins=item.optJSONArray("origin_country")
+  if(origins!=null)for(i in 0 until origins.length())if(origins.optString(i).equals(country,true))return true
+  val production=item.optJSONArray("production_countries")
+  if(production!=null)for(i in 0 until production.length()){
+   val code=production.optJSONObject(i)?.optString("iso_3166_1","") ?: ""
+   if(code.equals(country,true))return true
+  }
+  val languageCountry=when(language){
+   "ja"->"JP";"ko"->"KR";"zh"->"CN";"hi"->"IN";"fr"->"FR";"de"->"DE";"it"->"IT";"es"->"ES";"pt"->"BR";"en"->"US";else->""
+  }
+  return languageCountry==country
+ }
+ private fun saveSearchTerm(term:String){
+  val values=prefs.getString("search_terms","")?.split("\n")?.filter{it.isNotBlank()}?.toMutableList() ?: mutableListOf()
+  values.remove(term);values.add(0,term)
+  prefs.edit().putString("search_terms",values.take(20).joinToString("\n")).apply()
+ }
+ private fun showSearchHistory(){
+  val values=prefs.getString("search_terms","")?.split("\n")?.filter{it.isNotBlank()} ?: emptyList()
+  if(values.isEmpty()){toast("暂无搜索历史");return}
+  AlertDialog.Builder(this).setTitle("搜索历史").setItems(values.toTypedArray()){_,which->
+   search.setText(values[which]);search.setSelection(search.text.length);searchPublicFilms()
+  }.setNegativeButton("关闭",null).setNeutralButton("清空"){_,_->prefs.edit().remove("search_terms").apply()}.show()
  }
  private fun showCatalogDetails(item:JSONObject){
   val title=item.optString("title",item.optString("name","影片"))
