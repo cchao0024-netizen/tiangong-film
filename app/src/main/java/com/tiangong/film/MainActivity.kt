@@ -38,15 +38,15 @@ class MainActivity : Activity() {
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
  override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
   val col=LinearLayout(this).apply{orientation=1;setPadding(dp(16),dp(16),dp(16),dp(12));setBackgroundColor(Color.rgb(247,249,252))}
-  col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f)); col.addView(text("18+ 成人真人影视搜索 · 不含动画",14f))
+  col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f))
   search=EditText(this).apply{hint="搜索18+真人影片关键词";maxLines=1}
   col.addView(search)
   col.addView(btn("搜索18+成人影视"){searchPublicFilms()})
-  col.addView(text("搜索结果",19f))
+  
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
-  col.addView(text("播放网络视频",19f))
-  url=EditText(this).apply{hint="粘贴你有权播放的 HTTPS MP4 / HLS 地址";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI}
+  
+  url=EditText(this).apply{hint="视频地址";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI}
   col.addView(url); col.addView(btn("播放网络视频"){playUrl(url.text.toString())})
   col.addView(btn("选择手机本地视频"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="video/*"};startActivityForResult(i,pickVideo)})
   player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
@@ -54,7 +54,7 @@ class MainActivity : Activity() {
   col.addView(btn("全屏 / 退出全屏"){toggleFullscreen()})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
-  info=text("仅显示可核实18+分级的真人影视资料；不显示动画或未评级内容。播放仅限合法授权资源。",13f);col.addView(info)
+  info=text("",13f)
   scroll=ScrollView(this).apply{addView(col)};setContentView(scroll)
   if(!prefs.getBoolean("adult_gate_confirmed",false)) showAdultGate()
  }
@@ -68,7 +68,7 @@ class MainActivity : Activity() {
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim()
   if(q.isEmpty()){toast("请输入关键词");return}
-  results.removeAllViews();results.addView(text("正在查询具有明确18+分级的真人影视目录…",14f))
+  results.removeAllViews();
   val token=++searchRequestId
   thread {
    try{
@@ -90,7 +90,7 @@ class MainActivity : Activity() {
     runOnUiThread{
      if(token!=searchRequestId)return@runOnUiThread
      results.removeAllViews()
-     if(accepted.isEmpty()){results.addView(text("没有找到带有可核实18+分级的真人影视条目。当前目录不会把未评级影片猜测为成人内容。",14f));info.text="检索到 "+docs.length()+" 条目录记录，其中符合严格18+分级且非动画的结果为0条。";return@runOnUiThread}
+     if(accepted.isEmpty()){results.addView(text("没有找到符合条件的影片。",14f));return@runOnUiThread}
      for(item in accepted){
       val title=item.optString("trackName","未命名影片");val preview=item.optString("previewUrl");val id=item.optString("trackId",title)
       val rating=item.optString("contentAdvisoryRating");val year=item.optString("releaseDate").take(4)
@@ -100,9 +100,9 @@ class MainActivity : Activity() {
       line.addView(btn(if(isFavorite(id))"★" else "☆"){toggleFavorite(id,title)})
       results.addView(line);results.addView(text(listOf(rating,year,genre).filter{it.isNotBlank()}.joinToString(" · "),12f))
      }
-     info.text="符合明确18+分级的真人影视 "+accepted.size+" 条；动画和未评级内容已排除。"
+     
     }
-   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){results.removeAllViews();results.addView(text("成人影视目录暂时不可用，请稍后重试。"));info.text=e.localizedMessage ?: "网络错误"}}}
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){results.removeAllViews();results.addView(text("成人影视目录暂时不可用，请稍后重试。"));}}}
   }
  } private fun loadMoreArchiveResults(){
   if(lastSearchQuery.isBlank()){toast("请先搜索关键词");return}
