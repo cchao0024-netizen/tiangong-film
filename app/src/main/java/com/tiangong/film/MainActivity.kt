@@ -41,12 +41,7 @@ class MainActivity : Activity() {
   col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f)); col.addView(text("18+ 成人真人影视搜索 · 不含动画",14f))
   search=EditText(this).apply{hint="搜索18+真人影片关键词";maxLines=1}
   col.addView(search)
-  val sortSpinner=Spinner(this)
-  sortSpinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("相关度排序","下载量优先","最近添加"))
-  col.addView(sortSpinner)
-  col.addView(btn("搜索18+成人影视"){searchPublicFilms(sortSpinner.selectedItemPosition)})
-  col.addView(btn("加载更多影视结果"){loadMoreArchiveResults()})
-  col.addView(btn("我的收藏"){showFavorites()})
+  col.addView(btn("搜索18+成人影视"){searchPublicFilms()})
   col.addView(text("搜索结果",19f))
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
@@ -86,10 +81,10 @@ class MainActivity : Activity() {
     for(i in 0 until docs.length()){
      val item=docs.optJSONObject(i) ?: continue
      val rating=item.optString("contentAdvisoryRating").uppercase()
-     val explicit=item.optString("trackExplicitness").equals("explicit",true)
+     
      val genres=item.optJSONArray("genres");var isAnimation=false
      if(genres!=null)for(g in 0 until genres.length()){val genre=genres.optString(g).lowercase();if(excluded.any{genre.contains(it)})isAnimation=true}
-     val verifiedAdult=explicit || rating in setOf("18+","18","NC-17","TV-MA")
+     val verifiedAdult=rating in setOf("18+","18")
      if(verifiedAdult && !isAnimation)accepted.add(item)
     }
     runOnUiThread{
