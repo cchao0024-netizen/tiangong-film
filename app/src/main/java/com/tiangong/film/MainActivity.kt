@@ -20,6 +20,8 @@ class MainActivity : Activity() {
  private lateinit var info: TextView
  private lateinit var results: LinearLayout
  private lateinit var search: EditText
+ private lateinit var scroll: ScrollView
+ private var requestId=0
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -27,7 +29,7 @@ class MainActivity : Activity() {
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
  override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
   val col=LinearLayout(this).apply{orientation=1;setPadding(dp(16),dp(16),dp(16),dp(12));setBackgroundColor(Color.rgb(247,249,252))}
-  col.addView(text("天工影视",28f)); col.addView(text("正版影视发现 · 本地与网络视频播放",14f))
+  col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f)); col.addView(text("正版影视发现 · 本地与网络视频播放",14f))
   search=EditText(this).apply{hint="搜索公版电影、纪录片";maxLines=1}
   col.addView(search)
   val sortSpinner=Spinner(this)
@@ -48,7 +50,7 @@ class MainActivity : Activity() {
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("提示：仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
-  setContentView(ScrollView(this).apply{addView(col)})
+  scroll=ScrollView(this).apply{addView(col)};setContentView(scroll)
  }
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim()
@@ -58,7 +60,7 @@ class MainActivity : Activity() {
    try {
     val query="title:($q) AND mediatype:(movies)"
     val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
-      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier,title")
+      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title")
       .appendQueryParameter("rows","20").appendQueryParameter("output","json")
       .apply { if(sortMode==1) appendQueryParameter("sort[]","downloads desc") else if(sortMode==2) appendQueryParameter("sort[]","date desc") }.build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
@@ -81,7 +83,9 @@ class MainActivity : Activity() {
  }
 
  private fun loadAndPlayArchiveItem(identifier:String,title:String){
+  val token=++requestId
   info.text="正在查找可播放的视频文件…"
+  player.post { scroll.smoothScrollTo(0,player.top) }
   thread {
    try {
     val endpoint=URL("https://archive.org/metadata/"+Uri.encode(identifier)+"/files")
@@ -103,7 +107,7 @@ class MainActivity : Activity() {
     if(chosen==null) throw Exception("没有找到可直接播放的 MP4 文件")
     val encoded=chosen.split("/").joinToString("/") { Uri.encode(it) }
     val stream=Uri.parse("https://archive.org/download/"+Uri.encode(identifier)+"/"+encoded)
-    runOnUiThread { info.text="已找到视频：$title"; startPlayback(stream,title) }
+    runOnUiThread { if(token==requestId){info.text="已找到视频：$title"; startPlayback(stream,title)} }
    } catch(e:Exception){runOnUiThread{info.text="无法直接播放：${e.localizedMessage ?: "来源不可用"}";toast("该条目没有可用的直播放文件")}}
   }
  }
@@ -140,7 +144,6 @@ class MainActivity : Activity() {
   startPlayback(u)
  }
  private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频"){
-  player.setVideoURI(u)
   player.setOnPreparedListener{it.isLooping=false;player.start();info.text="正在播放：${u.lastPathSegment ?: "视频"}"}
   player.setOnErrorListener{_,_,_->info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",u.toString()).apply()
@@ -153,6 +156,8 @@ class MainActivity : Activity() {
   }
   prefs.edit().putString("history_json",updated.toString()).apply()
   info.text="正在加载视频…"
+  player.setVideoURI(u)
+  player.post { scroll.smoothScrollTo(0,player.top) }
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);startPlayback(uri)}}}
