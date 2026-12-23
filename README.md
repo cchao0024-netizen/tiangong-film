@@ -30,3 +30,11 @@
 - ZIP 应为完整包，包含 APK、SHA256 校验文件和中文安装说明。
 - GitHub Releases 可继续作为仓库归档与备份，但不能把 Releases 网页链接描述成“直接附件下载”。
 - 如果当前环境无法生成或附加真正的 ZIP 文件，必须如实说明限制，不得伪称已经提供直链或附件。
+
+
+## 无需用户 TMDB Key 的后台服务（开发中）
+
+- 已新增 `backend/cloudflare-worker.js`：服务端代理 TMDB 元数据请求，凭据通过 Cloudflare Secret `TMDB_READ_TOKEN` 保存，不暴露给 Android 客户端。
+- 已新增 `backend/README.md`：一次性部署步骤和 API 说明。
+- Worker 当前尚未部署到可公开访问的域名，Android V1.5.6 也尚未接入 Worker；因此目前不能宣称手机端已实现免 Key 在线搜索。
+- 该服务仅提供合规影视元数据，不提供视频流或成人内容资源索引。
