@@ -1,6 +1,7 @@
 package com.tiangong.film
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
@@ -37,13 +38,13 @@ class MainActivity : Activity() {
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
  override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
   val col=LinearLayout(this).apply{orientation=1;setPadding(dp(16),dp(16),dp(16),dp(12));setBackgroundColor(Color.rgb(247,249,252))}
-  col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f)); col.addView(text("正版影视发现 · 本地与网络视频播放",14f))
-  search=EditText(this).apply{hint="搜索公版电影、纪录片";maxLines=1}
+  col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f)); col.addView(text("18+ 成人真人影视搜索 · 不含动画",14f))
+  search=EditText(this).apply{hint="搜索18+真人影片关键词";maxLines=1}
   col.addView(search)
   val sortSpinner=Spinner(this)
   sortSpinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("相关度排序","下载量优先","最近添加"))
   col.addView(sortSpinner)
-  col.addView(btn("搜索全部来源"){searchPublicFilms(sortSpinner.selectedItemPosition)})
+  col.addView(btn("搜索18+成人影视"){searchPublicFilms(sortSpinner.selectedItemPosition)})
   col.addView(btn("加载更多影视结果"){loadMoreArchiveResults()})
   col.addView(btn("我的收藏"){showFavorites()})
   col.addView(text("搜索结果",19f))
@@ -58,52 +59,57 @@ class MainActivity : Activity() {
   col.addView(btn("全屏 / 退出全屏"){toggleFullscreen()})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
-  info=text("提示：仅播放你拥有或获准访问的视频内容。",13f);col.addView(info)
+  info=text("仅显示可核实18+分级的真人影视资料；不显示动画或未评级内容。播放仅限合法授权资源。",13f);col.addView(info)
   scroll=ScrollView(this).apply{addView(col)};setContentView(scroll)
+  if(!prefs.getBoolean("adult_gate_confirmed",false)) showAdultGate()
+ }
+ private fun showAdultGate(){
+  AlertDialog.Builder(this).setTitle("18+ 成人内容提示")
+   .setMessage("本应用搜索范围仅限具有明确18+分级依据的成人真人影视资料。请确认你已年满18岁，并遵守所在地法律及内容平台规则。")
+   .setCancelable(false)
+   .setPositiveButton("我已年满18岁"){_,_->prefs.edit().putBoolean("adult_gate_confirmed",true).apply()}
+   .setNegativeButton("未满18岁，退出"){_,_->finish()}.show()
  }
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim()
-  archiveSearchOffset=0;lastSearchQuery=q;lastSortMode=sortMode
-  if(q.isEmpty()){toast("请输入片名");return}
-  results.removeAllViews();results.addView(text("正在搜索多个影视资料库…",14f))
-  val searchToken=++searchRequestId
-  searchAdditionalCatalogs(q,searchToken)
+  if(q.isEmpty()){toast("请输入关键词");return}
+  results.removeAllViews();results.addView(text("正在查询具有明确18+分级的真人影视目录…",14f))
+  val token=++searchRequestId
   thread {
-   try {
-    val terms=q.replace("\\"," ").replace("\""," ").split(Regex("\\s+")).filter{it.isNotBlank()}.distinct().take(8)
-    val clauses=terms.map{term ->
-     val t=term.replace("("," ").replace(")"," ").replace(":"," ").trim()
-     "(title:$t OR description:$t OR subject:$t OR creator:$t)"
-    }
-    if(clauses.isEmpty()) throw Exception("请输入有效关键词")
-    val query="mediatype:movies AND ("+clauses.joinToString(" OR ")+")"
-    val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
-      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title").appendQueryParameter("fl[]","description").appendQueryParameter("fl[]","subject").appendQueryParameter("fl[]","creator").appendQueryParameter("fl[]","date").appendQueryParameter("fl[]","downloads")
-      .appendQueryParameter("rows","100").appendQueryParameter("start",archiveSearchOffset.toString()).appendQueryParameter("output","json")
-      .apply { if(sortMode==1) appendQueryParameter("sort[]","downloads desc") else if(sortMode==2) appendQueryParameter("sort[]","date desc") }.build()
-    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
+   try{
+    val uri=Uri.parse("https://itunes.apple.com/search").buildUpon().appendQueryParameter("term",q).appendQueryParameter("entity","movie").appendQueryParameter("limit","100").build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.2")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
-    val response=JSONObject(body).getJSONObject("response")
-    val docs=response.getJSONArray("docs")
-    val total=response.optInt("numFound",docs.length())
-    archiveSearchOffset += docs.length()
-    runOnUiThread {
-     if(archiveSearchOffset==docs.length())results.removeAllViews()
-     if(docs.length()==0){results.addView(text("没有找到公开资料，请尝试其他关键词。"));return@runOnUiThread}
-     for(i in 0 until docs.length()){
-      val item=docs.getJSONObject(i);val id=item.optString("identifier");val title=item.optString("title",id)
-      val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
-      line.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)},LinearLayout.LayoutParams(0,dp(52),1f))
-      line.addView(btn(if(isFavorite(id)) "★" else "☆"){toggleFavorite(id,title);toast(if(isFavorite(id)) "已收藏" else "已取消收藏")})
-      results.addView(line)
-     }
-     info.text="本批显示 ${docs.length()} 条；累计请求 ${archiveSearchOffset} / ${total}。可继续加载下一批，并同时检索其他目录。"
+    val docs=JSONObject(body).optJSONArray("results") ?: JSONArray()
+    val accepted=ArrayList<JSONObject>()
+    val excluded=listOf("animation","anime","cartoon","children","kids","family")
+    for(i in 0 until docs.length()){
+     val item=docs.optJSONObject(i) ?: continue
+     val rating=item.optString("contentAdvisoryRating").uppercase()
+     val explicit=item.optString("trackExplicitness").equals("explicit",true)
+     val genres=item.optJSONArray("genres");var isAnimation=false
+     if(genres!=null)for(g in 0 until genres.length()){val genre=genres.optString(g).lowercase();if(excluded.any{genre.contains(it)})isAnimation=true}
+     val verifiedAdult=explicit || rating in setOf("18+","18","NC-17","TV-MA")
+     if(verifiedAdult && !isAnimation)accepted.add(item)
     }
-   } catch(e:Exception){runOnUiThread{results.removeAllViews();results.addView(text("搜索失败：请检查网络后重试。"));info.text=e.localizedMessage ?: "网络错误"}}
+    runOnUiThread{
+     if(token!=searchRequestId)return@runOnUiThread
+     results.removeAllViews()
+     if(accepted.isEmpty()){results.addView(text("没有找到带有可核实18+分级的真人影视条目。当前目录不会把未评级影片猜测为成人内容。",14f));info.text="检索到 "+docs.length()+" 条目录记录，其中符合严格18+分级且非动画的结果为0条。";return@runOnUiThread}
+     for(item in accepted){
+      val title=item.optString("trackName","未命名影片");val preview=item.optString("previewUrl");val id=item.optString("trackId",title)
+      val rating=item.optString("contentAdvisoryRating");val year=item.optString("releaseDate").take(4)
+      val genre=item.optJSONArray("genres")?.let{a->(0 until a.length()).joinToString("、"){a.optString(it)}} ?: ""
+      val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+      line.addView(btn("18+  "+title){if(preview.startsWith("https://"))playUrl(preview) else toast("已找到18+影片资料，但目录没有提供可直接播放的预告视频。")},LinearLayout.LayoutParams(0,dp(52),1f))
+      line.addView(btn(if(isFavorite(id))"★" else "☆"){toggleFavorite(id,title)})
+      results.addView(line);results.addView(text(listOf(rating,year,genre).filter{it.isNotBlank()}.joinToString(" · "),12f))
+     }
+     info.text="符合明确18+分级的真人影视 "+accepted.size+" 条；动画和未评级内容已排除。"
+    }
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){results.removeAllViews();results.addView(text("成人影视目录暂时不可用，请稍后重试。"));info.text=e.localizedMessage ?: "网络错误"}}}
   }
- }
-
- private fun loadMoreArchiveResults(){
+ } private fun loadMoreArchiveResults(){
   if(lastSearchQuery.isBlank()){toast("请先搜索关键词");return}
   val q=lastSearchQuery;val sort=lastSortMode;val token=searchRequestId
   thread {
