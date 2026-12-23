@@ -60,14 +60,42 @@ class MainActivity : Activity() {
      if(docs.length()==0){results.addView(text("没有找到公开资料，请尝试其他关键词。"));return@runOnUiThread}
      for(i in 0 until docs.length()){
       val item=docs.getJSONObject(i);val id=item.optString("identifier");val title=item.optString("title",id)
-      results.addView(btn(title){startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://archive.org/details/"+Uri.encode(id))))})
+      results.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)})
      }
      info.text="找到 ${docs.length()} 条公开影视资料。点击条目查看来源及授权信息。"
     }
    } catch(e:Exception){runOnUiThread{results.removeAllViews();results.addView(text("搜索失败：请检查网络后重试。"));info.text=e.localizedMessage ?: "网络错误"}}
   }
  }
- private fun playUrl(raw:String){
+
+ private fun loadAndPlayArchiveItem(identifier:String,title:String){
+  info.text="正在查找可播放的视频文件…"
+  thread {
+   try {
+    val endpoint=URL("https://archive.org/metadata/"+Uri.encode(identifier)+"/files")
+    val conn=(endpoint.openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=20000;setRequestProperty("User-Agent","TiangongFilm/1.0")}
+    val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
+    val files=JSONObject(body).optJSONArray("result") ?: JSONObject(body).optJSONArray("files")
+    if(files==null) throw Exception("来源没有提供文件列表")
+    var chosen:String?=null
+    for(i in 0 until files.length()){
+     val item=files.optJSONObject(i) ?: continue
+     val name=item.optString("name")
+     val format=item.optString("format").lowercase()
+     val lower=name.lowercase()
+     val privateFlag=item.optString("private")=="true"
+     if(!privateFlag && (lower.endsWith(".mp4") || format.contains("mpeg4") || format.contains("h.264")) && !lower.contains("thumb") && !lower.endsWith(".torrent")){
+      chosen=name; if(lower.endsWith(".mp4")) break
+     }
+    }
+    if(chosen==null) throw Exception("没有找到可直接播放的 MP4 文件")
+    val encoded=chosen.split("/").joinToString("/") { Uri.encode(it) }
+    val stream=Uri.parse("https://archive.org/download/"+Uri.encode(identifier)+"/"+encoded)
+    runOnUiThread { info.text="已找到视频：$title"; startPlayback(stream) }
+   } catch(e:Exception){runOnUiThread{info.text="无法直接播放：${e.localizedMessage ?: "来源不可用"}";toast("该条目没有可用的直播放文件")}}
+  }
+ }
+\n private fun playUrl(raw:String){
   val u=runCatching{Uri.parse(raw.trim())}.getOrNull()
   if(u==null||u.scheme!="https"||u.host.isNullOrBlank()){toast("请输入有效的 HTTPS 视频地址");return}
   startPlayback(u)
