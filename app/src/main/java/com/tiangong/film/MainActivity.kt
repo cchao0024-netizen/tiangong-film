@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.view.View
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import android.text.InputType
 import org.json.JSONObject
@@ -53,7 +55,8 @@ class MainActivity : Activity() {
  override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
   val col=LinearLayout(this).apply{orientation=1;setPadding(dp(16),dp(16),dp(16),dp(12));setBackgroundColor(Color.rgb(247,249,252))}
   col.addView(text("天工影视 "+packageManager.getPackageInfo(packageName,0).versionName,28f))
-  search=EditText(this).apply{hint="搜索18+真人影片关键词";maxLines=1}
+  search=EditText(this).apply{hint="搜索影视关键词";maxLines=1;imeOptions=EditorInfo.IME_ACTION_SEARCH}
+  search.setOnEditorActionListener{_,action,_ -> if(action==EditorInfo.IME_ACTION_SEARCH){hideKeyboard();searchPublicFilms();true}else false}
   col.addView(search)
   yearFilter=EditText(this).apply{hint="年份筛选（可留空，例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1}
   col.addView(yearFilter)
@@ -61,7 +64,8 @@ class MainActivity : Activity() {
   col.addView(languageFilter)
   countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB，可留空）";maxLines=1}
   col.addView(countryFilter)
-  col.addView(btn("搜索影视资料"){searchPublicFilms()})
+  col.addView(btn("搜索影视资料"){hideKeyboard();searchPublicFilms()})
+  col.addView(btn("清除筛选"){yearFilter.setText("");languageFilter.setText("");countryFilter.setText("");results.removeAllViews();tmdbQuery="";toast("筛选条件已清除")})
   col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
   col.addView(btn("资料库设置"){showCatalogSettings()})
@@ -88,6 +92,11 @@ class MainActivity : Activity() {
    .setCancelable(false)
    .setPositiveButton("我已年满18岁"){_,_->prefs.edit().putBoolean("adult_gate_confirmed",true).apply()}
    .setNegativeButton("未满18岁，退出"){_,_->finish()}.show()
+ }
+ private fun hideKeyboard(){
+  val manager=getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+  manager?.hideSoftInputFromWindow(search.windowToken,0)
+  search.clearFocus()
  }
  private fun showCatalogSettings(){
   val field=EditText(this).apply{hint="TMDB API Key";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;setText(prefs.getString("tmdb_api_key","") ?: "")}
