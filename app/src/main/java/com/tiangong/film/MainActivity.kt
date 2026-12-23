@@ -121,10 +121,9 @@ class MainActivity : Activity() {
 
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
-  val key=prefs.getString("tmdb_api_key","") ?: ""
-  if(key.isBlank()){
+  if(BuildConfig.METADATA_BASE_URL.isBlank()){
    results.removeAllViews()
-   results.addView(text("在线影视资料搜索服务暂未配置。你仍可直接播放网络视频、手机本地视频，或导入自己的 M3U 播放列表。",14f))
+   results.addView(text("在线资料服务尚未部署。你仍可播放手机本地视频、网络视频或导入自己的 M3U 播放列表。",14f))
    results.addView(btn("导入授权播放列表（M3U）"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="*/*"};startActivityForResult(i,pickPlaylist)})
    return
   }
@@ -140,10 +139,9 @@ class MainActivity : Activity() {
   if(tmdbLoading){toast("正在查询，请稍候");return}
   tmdbLoading=true
   val q=tmdbQuery;val page=tmdbPage;val token=++searchRequestId
-  val key=prefs.getString("tmdb_api_key","") ?: ""
   thread {
    try{
-    val uri=Uri.parse("https://api.themoviedb.org/3/search/movie").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","true").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
+    val uri=Uri.parse(BuildConfig.METADATA_BASE_URL.trimEnd('/')+"/v1/search/movie").buildUpon().appendQueryParameter("q",q).appendQueryParameter("page",page.toString()).build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
     val status=conn.responseCode
     val stream=if(status in 200..299)conn.inputStream else conn.errorStream
@@ -259,8 +257,7 @@ class MainActivity : Activity() {
   thread {
    try{
     val detail=synchronized(movieDetailCache){movieDetailCache[id]?.let{JSONObject(it.toString())}} ?: run {
-     val key=prefs.getString("tmdb_api_key","") ?: ""
-     val uri=Uri.parse("https://api.themoviedb.org/3/movie/"+id).buildUpon().appendQueryParameter("language","zh-CN").appendQueryParameter("append_to_response","release_dates").appendQueryParameter("api_key",key).build()
+     val uri=Uri.parse(BuildConfig.METADATA_BASE_URL.trimEnd('/')+"/v1/movie/"+id)
      val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=15000;requestMethod="GET"}
      val status=conn.responseCode
      val stream=if(status in 200..299)conn.inputStream else conn.errorStream
