@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.view.View
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
@@ -42,6 +43,8 @@ class MainActivity : Activity() {
  private var tmdbYear=""
  private var tmdbLanguage=""
  private var tmdbCountry=""
+ private val posterCache=object:LinkedHashMap<String,Bitmap>(32,0.75f,true) { override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>?):Boolean = size>80 }
+ private val posterPending=mutableSetOf<String>()
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -170,15 +173,25 @@ class MainActivity : Activity() {
   }
  }
  private fun loadPoster(view:ImageView,path:String){
-  if(path.isBlank())return
+  if(path.isBlank()){view.setImageDrawable(null);return}
   val imageUrl="https://image.tmdb.org/t/p/w185"+path
+  view.tag=imageUrl
+  synchronized(posterCache){
+   val cached=posterCache[imageUrl]
+   if(cached!=null){view.setImageBitmap(cached);return}
+   if(!posterPending.add(imageUrl))return
+  }
   thread {
+   var bitmap:Bitmap?=null
    try{
-    val conn=(URL(imageUrl).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=12000}
-    val bitmap=conn.inputStream.use{BitmapFactory.decodeStream(it)}
-    conn.disconnect()
-    if(bitmap!=null)runOnUiThread{view.setImageBitmap(bitmap)}
+    val conn=(URL(imageUrl).openConnection() as HttpURLConnection).apply{connectTimeout=8000;readTimeout=10000;instanceFollowRedirects=true}
+    try{bitmap=conn.inputStream.use{BitmapFactory.decodeStream(it)}}finally{conn.disconnect()}
    }catch(_:Exception){}
+   synchronized(posterCache){
+    posterPending.remove(imageUrl)
+    if(bitmap!=null)posterCache[imageUrl]=bitmap!!
+   }
+   if(bitmap!=null)runOnUiThread{if(view.tag==imageUrl)view.setImageBitmap(bitmap)}
   }
  }
  private fun matchesCountry(item:JSONObject,country:String,language:String):Boolean{
