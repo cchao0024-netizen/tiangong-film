@@ -139,7 +139,15 @@ class MainActivity : Activity() {
    try{
     val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","true").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
-    val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
+    val status=conn.responseCode
+    val stream=if(status in 200..299)conn.inputStream else conn.errorStream
+    val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
+    conn.disconnect()
+    if(status !in 200..299){
+     val detail=runCatching{JSONObject(body).optString("status_message")}.getOrDefault("")
+     val message=when(status){401->"TMDB API Key 无效或未获授权";403->"TMDB 拒绝访问，请检查 API 权限";429->"TMDB 请求过于频繁，请稍后再试";else->"TMDB 请求失败（HTTP "+status+"）"}
+     throw IllegalStateException(if(detail.isBlank())message else message+"："+detail)
+    }
     val response=JSONObject(body);val docs=response.optJSONArray("results") ?: JSONArray()
     val total=response.optInt("total_pages",1)
     runOnUiThread{
@@ -180,7 +188,7 @@ class MainActivity : Activity() {
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
      if(tmdbPage<tmdbTotalPages)results.addView(btn("加载更多结果"){loadMoreTmdbResults()})
     }
-   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text(e.message?.take(220) ?: "资料库查询失败，请检查网络后重试。"))}}}
   }
  }
  private fun loadPoster(view:ImageView,path:String){
