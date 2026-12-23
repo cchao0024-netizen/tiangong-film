@@ -184,7 +184,7 @@ class MainActivity : Activity() {
       card.addView(poster,LinearLayout.LayoutParams(dp(88),dp(128)))
       val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
       details.addView(btn(title){showCatalogDetails(item)})
-      details.addView(text(listOf(type.uppercase(),date,language.uppercase()).filter{it.isNotBlank()}.joinToString(" · "),12f))
+      details.addView(text(listOf(type.uppercase(),date,language.uppercase(),if(item.has("vote_average")) "评分 "+String.format("%.1f",item.optDouble("vote_average")) else "").filter{it.isNotBlank()}.joinToString(" · "),12f))
       details.addView(text(overview,12f))
       details.addView(btn(if(isFavorite(item.optString("id"))) "★ 已收藏" else "☆ 收藏"){toggleFavorite(item.optString("id"),title)})
       card.addView(details,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
@@ -251,7 +251,9 @@ class MainActivity : Activity() {
   val body=item.optString("overview").ifBlank{"暂无简介"}
   val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
   val language=item.optString("original_language").uppercase()
-  val details=listOf(date,language,body).filter{it.isNotBlank()}.joinToString("\n\n")
+  val rating=if(item.has("vote_average")) "TMDB 评分："+String.format("%.1f / 10",item.optDouble("vote_average")) else ""
+  val popularity=if(item.has("popularity")) "热度："+String.format("%.1f",item.optDouble("popularity")) else ""
+  val details=listOf(date,language,rating,popularity,body).filter{it.isNotBlank()}.joinToString("\n\n")
   AlertDialog.Builder(this).setTitle(title).setMessage(details).setPositiveButton("关闭",null).show()
  }
  private fun showPersonDetails(item:JSONObject){
