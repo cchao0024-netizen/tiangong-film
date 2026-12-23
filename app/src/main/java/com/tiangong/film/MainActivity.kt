@@ -249,15 +249,40 @@ class MainActivity : Activity() {
   }.setNegativeButton("关闭",null).setNeutralButton("清空"){_,_->prefs.edit().remove("search_terms").apply()}.show()
  }
  private fun showCatalogDetails(item:JSONObject){
+  val id=item.optString("id")
   val title=item.optString("title",item.optString("name","影片"))
-  val body=item.optString("overview").ifBlank{"暂无简介"}
-  val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
-  val language=item.optString("original_language").uppercase()
-  val rating=if(item.has("vote_average")) "TMDB 评分："+String.format("%.1f / 10",item.optDouble("vote_average")) else ""
-  val popularity=if(item.has("popularity")) "热度："+String.format("%.1f",item.optDouble("popularity")) else ""
-  val details=listOf(date,language,rating,popularity,body).filter{it.isNotBlank()}.joinToString("\n\n")
-  AlertDialog.Builder(this).setTitle(title).setMessage(details).setPositiveButton("关闭",null).show()
+  val loading=ProgressBar(this)
+  val dialog=AlertDialog.Builder(this).setTitle(title).setView(loading).setNegativeButton("关闭",null).create()
+  dialog.show()
+  val key=prefs.getString("tmdb_api_key","") ?: ""
+  thread {
+   try{
+    val uri=Uri.parse("https://api.themoviedb.org/3/movie/"+id).buildUpon().appendQueryParameter("language","zh-CN").appendQueryParameter("api_key",key).build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=12000;requestMethod="GET"}
+    val status=conn.responseCode
+    val stream=if(status in 200..299)conn.inputStream else conn.errorStream
+    val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
+    conn.disconnect()
+    if(status !in 200..299)throw IllegalStateException("详情请求失败（HTTP "+status+"）")
+    val detail=JSONObject(body)
+    val countries=detail.optJSONArray("production_countries") ?: JSONArray()
+    val countryNames=(0 until countries.length()).mapNotNull{countries.optJSONObject(it)?.optString("name")?.takeIf{n->n.isNotBlank()}}.joinToString("、")
+    val genres=detail.optJSONArray("genres") ?: JSONArray()
+    val genreNames=(0 until genres.length()).mapNotNull{genres.optJSONObject(it)?.optString("name")?.takeIf{n->n.isNotBlank()}}.joinToString("、")
+    val runtime=detail.optInt("runtime",0)
+    val runtimeText=if(runtime>0) "片长："+runtime+" 分钟" else ""
+    val date=detail.optString("release_date",item.optString("release_date")).take(10)
+    val adult=if(detail.optBoolean("adult",item.optBoolean("adult",false))) "成人级标记：是（TMDB）" else "成人级标记：否（TMDB）"
+    val rating=if(detail.has("vote_average")) "评分："+String.format("%.1f / 10",detail.optDouble("vote_average")) else ""
+    val popularity=if(detail.has("popularity")) "热度："+String.format("%.1f",detail.optDouble("popularity")) else ""
+    val language=detail.optString("original_language",item.optString("original_language")).uppercase()
+    val overview=detail.optString("overview").ifBlank{"暂无简介"}
+    val lines=listOf(date,language,adult,runtimeText,if(countryNames.isNotBlank()) "制作国家/地区："+countryNames else "",if(genreNames.isNotBlank()) "类型："+genreNames else "",rating,popularity,overview).filter{it.isNotBlank()}
+    runOnUiThread{if(!isFinishing){dialog.dismiss();AlertDialog.Builder(this).setTitle(title).setMessage(lines.joinToString("\n\n")).setPositiveButton("关闭",null).show()}}
+   }catch(e:Exception){runOnUiThread{if(!isFinishing){dialog.dismiss();AlertDialog.Builder(this).setTitle(title).setMessage(e.message ?: "影片详情暂时无法获取").setPositiveButton("关闭",null).show()}}}
+  }
  }
+
  private fun showPersonDetails(item:JSONObject){
   val name=item.optString("name","演员")
   val known=item.optJSONArray("known_for")
