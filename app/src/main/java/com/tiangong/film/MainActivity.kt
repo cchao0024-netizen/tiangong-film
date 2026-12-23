@@ -27,6 +27,9 @@ class MainActivity : Activity() {
  private lateinit var scroll: ScrollView
  private var requestId=0
  private var searchRequestId=0
+ private var archiveSearchOffset=0
+ private var lastSearchQuery=""
+ private var lastSortMode=0
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -40,7 +43,8 @@ class MainActivity : Activity() {
   val sortSpinner=Spinner(this)
   sortSpinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("相关度排序","下载量优先","最近添加"))
   col.addView(sortSpinner)
-  col.addView(btn("搜索公开影视资料"){searchPublicFilms(sortSpinner.selectedItemPosition)})
+  col.addView(btn("搜索全部来源"){searchPublicFilms(sortSpinner.selectedItemPosition)})
+  col.addView(btn("加载更多影视结果"){loadMoreArchiveResults()})
   col.addView(btn("我的收藏"){showFavorites()})
   col.addView(text("搜索结果",19f))
   results=LinearLayout(this).apply{orientation=1}
@@ -59,6 +63,7 @@ class MainActivity : Activity() {
  }
  private fun searchPublicFilms(sortMode:Int=0){
   val q=search.text.toString().trim()
+  archiveSearchOffset=0;lastSearchQuery=q;lastSortMode=sortMode
   if(q.isEmpty()){toast("请输入片名");return}
   results.removeAllViews();results.addView(text("正在搜索多个影视资料库…",14f))
   val searchToken=++searchRequestId
@@ -74,13 +79,16 @@ class MainActivity : Activity() {
     val query="mediatype:movies AND ("+clauses.joinToString(" OR ")+")"
     val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
       .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title").appendQueryParameter("fl[]","description").appendQueryParameter("fl[]","subject").appendQueryParameter("fl[]","creator").appendQueryParameter("fl[]","date").appendQueryParameter("fl[]","downloads")
-      .appendQueryParameter("rows","100").appendQueryParameter("output","json")
+      .appendQueryParameter("rows","100").appendQueryParameter("start",archiveSearchOffset.toString()).appendQueryParameter("output","json")
       .apply { if(sortMode==1) appendQueryParameter("sort[]","downloads desc") else if(sortMode==2) appendQueryParameter("sort[]","date desc") }.build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
-    val docs=JSONObject(body).getJSONObject("response").getJSONArray("docs")
+    val response=JSONObject(body).getJSONObject("response")
+    val docs=response.getJSONArray("docs")
+    val total=response.optInt("numFound",docs.length())
+    archiveSearchOffset += docs.length()
     runOnUiThread {
-     results.removeAllViews()
+     if(archiveSearchOffset==docs.length())results.removeAllViews()
      if(docs.length()==0){results.addView(text("没有找到公开资料，请尝试其他关键词。"));return@runOnUiThread}
      for(i in 0 until docs.length()){
       val item=docs.getJSONObject(i);val id=item.optString("identifier");val title=item.optString("title",id)
@@ -89,12 +97,40 @@ class MainActivity : Activity() {
       line.addView(btn(if(isFavorite(id)) "★" else "☆"){toggleFavorite(id,title);toast(if(isFavorite(id)) "已收藏" else "已取消收藏")})
       results.addView(line)
      }
-     info.text="本页显示 ${docs.length()} 条结果。支持标题、创作者、主题和简介关键词匹配；可输入单个词或多个词。"
+     info.text="本批显示 ${docs.length()} 条；累计请求 ${archiveSearchOffset} / ${total}。可继续加载下一批，并同时检索其他目录。"
     }
    } catch(e:Exception){runOnUiThread{results.removeAllViews();results.addView(text("搜索失败：请检查网络后重试。"));info.text=e.localizedMessage ?: "网络错误"}}
   }
  }
 
+ private fun loadMoreArchiveResults(){
+  if(lastSearchQuery.isBlank()){toast("请先搜索关键词");return}
+  val q=lastSearchQuery;val sort=lastSortMode;val token=searchRequestId
+  thread {
+   try{
+    val terms=q.replace("\\"," ").replace("\""," ").split(Regex("\\s+")).filter{it.isNotBlank()}.distinct().take(8)
+    val clauses=terms.map{term->val t=term.replace("("," ").replace(")"," ").replace(":"," ").trim();"(title:$t OR description:$t OR subject:$t OR creator:$t)"}
+    val query="mediatype:movies AND ("+clauses.joinToString(" OR ")+")"
+    val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon().appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title").appendQueryParameter("fl[]","description").appendQueryParameter("fl[]","subject").appendQueryParameter("fl[]","creator").appendQueryParameter("fl[]","date").appendQueryParameter("rows","100").appendQueryParameter("start",archiveSearchOffset.toString()).appendQueryParameter("output","json").apply{if(sort==1)appendQueryParameter("sort[]","downloads desc")else if(sort==2)appendQueryParameter("sort[]","date desc")}.build()
+    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000}
+    val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
+    val response=JSONObject(body).getJSONObject("response");val docs=response.getJSONArray("docs");val total=response.optInt("numFound",docs.length())
+    runOnUiThread{
+     if(token!=searchRequestId)return@runOnUiThread
+     for(i in 0 until docs.length()){
+      val item=docs.getJSONObject(i);val id=item.optString("identifier");val title=item.optString("title",id)
+      val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+      line.addView(btn("▶  "+title){loadAndPlayArchiveItem(id,title)},LinearLayout.LayoutParams(0,dp(52),1f))
+      line.addView(btn(if(isFavorite(id))"★" else "☆"){toggleFavorite(id,title)})
+      results.addView(line)
+     }
+     archiveSearchOffset += docs.length()
+     info.text="新增 "+docs.length()+" 条；已加载 "+archiveSearchOffset+" / "+total
+     if(docs.length()==0)toast("已经没有更多结果")
+    }
+   }catch(e:Exception){runOnUiThread{toast("加载更多失败，请稍后重试")}}
+  }
+ }
  private fun searchAdditionalCatalogs(keyword:String,token:Int){
   thread {
    try{
