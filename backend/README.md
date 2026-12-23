@@ -1,0 +1,28 @@
+# 天工影视在线资料服务部署
+
+本目录提供 Cloudflare Worker 元数据代理。它的目的只是把 TMDB 凭据保存在服务端，让 Android 用户不必各自申请或填写 API Key；它不会提供视频流，也不会绕过任何付费或访问控制。
+
+## 一次性部署（维护者操作）
+
+1. 在 Cloudflare 创建一个 Worker，名称例如 `tiangong-film-metadata`。
+2. 将 `worker.js` 全部内容粘贴到 Worker 编辑器并部署。
+3. 在 Worker 的 Settings → Variables and Secrets 中新增 **Secret**：
+   - 名称：`TMDB_READ_TOKEN`
+   - 值：TMDB 账户生成的 API Read Access Token（不要放进 Android、GitHub 源码或公开变量）。
+4. 重新部署 Worker。
+5. 打开 `https://<你的-worker 域名>/health`，确认返回 `ok:true` 和 `credentialConfigured:true`。
+
+## API
+
+- `GET /health`：健康状态。
+- `GET /v1/search/movie?q=关键词&page=1`：电影资料搜索。只返回 TMDB 明确标记为 adult 的电影，并排除 TMDB 动画类型（genre 16）。
+- `GET /v1/movie/<id>`：影片详情和地区发行分级。
+
+## 安全与限制
+
+- Worker 只代理 TMDB 元数据，不返回可播放视频地址。
+- TMDB 标记 adult 不等于“露骨色情影片目录”，也不能证明某影片含有何种内容。
+- 成人标记和类型信息取决于上游资料完整度；不得据此宣称覆盖全部影片。
+- 示例使用宽松 CORS 以便 Android 客户端调用。若同时部署 Web 前端，应将其收紧为实际域名。
+- 上线前应在 Cloudflare 配置用量/速率限制与监控。不要将 TMDB token 作为查询参数传给客户端。
+- Android 当前版本尚未接入 Worker URL；部署完成后还需把实际 Worker 域名配置进客户端，再生成下一版 APK。
