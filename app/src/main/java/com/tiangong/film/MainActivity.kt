@@ -60,6 +60,7 @@ class MainActivity : Activity() {
  private var tmdbCountry=""
  private val posterCache=object:LinkedHashMap<String,Bitmap>(32,0.75f,true) { override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>?):Boolean = size>80 }
  private val posterPending=mutableSetOf<String>()
+ private val movieDetailCache=object:LinkedHashMap<String,JSONObject>(24,0.75f,true){override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JSONObject>?):Boolean=size>60}
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -254,17 +255,19 @@ class MainActivity : Activity() {
   val loading=ProgressBar(this)
   val dialog=AlertDialog.Builder(this).setTitle(title).setView(loading).setNegativeButton("关闭",null).create()
   dialog.show()
-  val key=prefs.getString("tmdb_api_key","") ?: ""
   thread {
    try{
-    val uri=Uri.parse("https://api.themoviedb.org/3/movie/"+id).buildUpon().appendQueryParameter("language","zh-CN").appendQueryParameter("api_key",key).build()
-    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=12000;requestMethod="GET"}
-    val status=conn.responseCode
-    val stream=if(status in 200..299)conn.inputStream else conn.errorStream
-    val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
-    conn.disconnect()
-    if(status !in 200..299)throw IllegalStateException("详情请求失败（HTTP "+status+"）")
-    val detail=JSONObject(body)
+    val detail=synchronized(movieDetailCache){movieDetailCache[id]?.let{JSONObject(it.toString())}} ?: run {
+     val key=prefs.getString("tmdb_api_key","") ?: ""
+     val uri=Uri.parse("https://api.themoviedb.org/3/movie/"+id).buildUpon().appendQueryParameter("language","zh-CN").appendQueryParameter("append_to_response","release_dates").appendQueryParameter("api_key",key).build()
+     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=15000;requestMethod="GET"}
+     val status=conn.responseCode
+     val stream=if(status in 200..299)conn.inputStream else conn.errorStream
+     val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
+     conn.disconnect()
+     if(status !in 200..299)throw IllegalStateException("详情请求失败（HTTP "+status+"）")
+     JSONObject(body).also{obj->synchronized(movieDetailCache){movieDetailCache[id]=JSONObject(obj.toString())}}
+    }
     val countries=detail.optJSONArray("production_countries") ?: JSONArray()
     val countryNames=(0 until countries.length()).mapNotNull{countries.optJSONObject(it)?.optString("name")?.takeIf{n->n.isNotBlank()}}.joinToString("、")
     val genres=detail.optJSONArray("genres") ?: JSONArray()
@@ -276,8 +279,17 @@ class MainActivity : Activity() {
     val rating=if(detail.has("vote_average")) "评分："+String.format("%.1f / 10",detail.optDouble("vote_average")) else ""
     val popularity=if(detail.has("popularity")) "热度："+String.format("%.1f",detail.optDouble("popularity")) else ""
     val language=detail.optString("original_language",item.optString("original_language")).uppercase()
+    val releases=detail.optJSONObject("release_dates")?.optJSONArray("results") ?: JSONArray()
+    val certificationLines=mutableListOf<String>()
+    for(i in 0 until releases.length()){
+     val region=releases.optJSONObject(i) ?: continue
+     val code=region.optString("iso_3166_1")
+     val dates=region.optJSONArray("release_dates") ?: continue
+     val certs=(0 until dates.length()).mapNotNull{dates.optJSONObject(it)?.optString("certification")?.takeIf{v->v.isNotBlank()}}.distinct()
+     if(certs.isNotEmpty())certificationLines.add(code+"："+certs.joinToString(" / "))
+    }
     val overview=detail.optString("overview").ifBlank{"暂无简介"}
-    val lines=listOf(date,language,adult,runtimeText,if(countryNames.isNotBlank()) "制作国家/地区："+countryNames else "",if(genreNames.isNotBlank()) "类型："+genreNames else "",rating,popularity,overview).filter{it.isNotBlank()}
+    val lines=listOf(date,language,adult,runtimeText,if(countryNames.isNotBlank()) "制作国家/地区："+countryNames else "",if(genreNames.isNotBlank()) "类型："+genreNames else "",if(certificationLines.isNotEmpty()) "地区发行分级：\n"+certificationLines.joinToString("\n") else "地区发行分级：资料库未提供",rating,popularity,overview).filter{it.isNotBlank()}
     runOnUiThread{if(!isFinishing){dialog.dismiss();AlertDialog.Builder(this).setTitle(title).setMessage(lines.joinToString("\n\n")).setPositiveButton("关闭",null).show()}}
    }catch(e:Exception){runOnUiThread{if(!isFinishing){dialog.dismiss();AlertDialog.Builder(this).setTitle(title).setMessage(e.message ?: "影片详情暂时无法获取").setPositiveButton("关闭",null).show()}}}
   }
