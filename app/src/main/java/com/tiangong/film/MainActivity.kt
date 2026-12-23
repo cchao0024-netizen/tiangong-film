@@ -26,6 +26,9 @@ import kotlin.concurrent.thread
 class MainActivity : Activity() {
  private lateinit var url: EditText
  private lateinit var player: VideoView
+ private lateinit var seekBar: SeekBar
+ private lateinit var progressLabel: TextView
+ private var userSeeking=false
  private lateinit var info: TextView
  private lateinit var results: LinearLayout
  private lateinit var mainScroll: ScrollView
@@ -83,6 +86,17 @@ class MainActivity : Activity() {
   col.addView(btn("选择手机本地视频"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="video/*"};startActivityForResult(i,pickVideo)})
   player=VideoView(this);col.addView(player,LinearLayout.LayoutParams(-1,dp(220)))
   player.setMediaController(MediaController(this).apply{setAnchorView(player)})
+  progressLabel=text("00:00 / 00:00",12f);col.addView(progressLabel)
+  seekBar=SeekBar(this).apply{max=1000;setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+   override fun onStartTrackingTouch(bar:SeekBar){userSeeking=true}
+   override fun onStopTrackingTouch(bar:SeekBar){if(::player.isInitialized && player.duration>0)player.seekTo((player.duration.toLong()*bar.progress/1000L).toInt());userSeeking=false}
+   override fun onProgressChanged(bar:SeekBar,value:Int,fromUser:Boolean){}
+  })}
+  col.addView(seekBar,LinearLayout.LayoutParams(-1,ViewGroup.LayoutParams.WRAP_CONTENT))
+  val seekButtons=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  seekButtons.addView(btn("⏪ 15秒"){seekBy(-15000)},LinearLayout.LayoutParams(0,dp(48),1f))
+  seekButtons.addView(btn("⏩ 15秒"){seekBy(15000)},LinearLayout.LayoutParams(0,dp(48),1f))
+  col.addView(seekButtons)
   col.addView(btn("全屏 / 退出全屏"){toggleFullscreen()})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
   col.addView(btn("播放历史"){showHistory()})
@@ -373,8 +387,8 @@ class MainActivity : Activity() {
    results.addView(line)
   }
  }
- override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);player.keepScreenOn=false}}
- override fun onResume(){super.onResume();if(::player.isInitialized && player.isPlaying){playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)}}
+ override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);player.keepScreenOn=false}}
+ override fun onResume(){super.onResume();if(::player.isInitialized && player.isPlaying){playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000);playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)}}
  private fun savePlaybackProgress(){
   if(!::player.isInitialized || activePlaybackUri.isBlank())return
   val position=runCatching{player.currentPosition}.getOrDefault(0)
@@ -396,6 +410,20 @@ class MainActivity : Activity() {
   val updated=JSONArray()
   for(i in 0 until history.length()){val item=history.optJSONObject(i) ?: continue;if(item.optString("uri")==uri){item.put("position_ms",0);item.put("duration_ms",0)};updated.put(item)}
   prefs.edit().putString("history_json",updated.toString()).apply()
+ }
+ private fun seekBy(delta:Int){
+  if(!::player.isInitialized || player.duration<=0){toast("视频尚未准备好");return}
+  val target=(player.currentPosition.toLong()+delta).coerceIn(0L,player.duration.toLong()).toInt()
+  player.seekTo(target);updateProgressUi()
+ }
+ private fun updateProgressUi(){
+  if(!::player.isInitialized || !::seekBar.isInitialized)return
+  val duration=runCatching{player.duration}.getOrDefault(0)
+  val position=runCatching{player.currentPosition}.getOrDefault(0)
+  if(duration>0){if(!userSeeking)seekBar.progress=((position.toLong()*1000L)/duration).toInt().coerceIn(0,1000);progressLabel.text=formatTime(position.toLong())+" / "+formatTime(duration.toLong())}
+ }
+ private val uiProgressUpdater=object:Runnable{
+  override fun run(){if(::player.isInitialized){updateProgressUi();if(player.isPlaying)playbackHandler.postDelayed(this,500)}}
  }
  private fun toggleFullscreen(){
   if(!fullscreen){
@@ -438,10 +466,10 @@ class MainActivity : Activity() {
    media.isLooping=false;player.keepScreenOn=true
    val duration=media.duration
    if(pendingResumeMs>5000 && duration>0 && pendingResumeMs<duration-5000){player.seekTo(pendingResumeMs);info.text="已恢复上次进度：${pendingResumeMs/60000} 分钟"}else{info.text="正在播放：${title}"}
-   player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)
+   player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000);playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)
   }
-  player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);clearSavedProgress(raw);info.text="播放完成：${title}"}
-  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);updateProgressUi();clearSavedProgress(raw);info.text="播放完成：${title}"}
+  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",raw).apply()
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
