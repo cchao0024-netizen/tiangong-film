@@ -29,6 +29,10 @@ class MainActivity : Activity() {
  private lateinit var seekBar: SeekBar
  private lateinit var progressLabel: TextView
  private var userSeeking=false
+ private val playbackSpeeds=floatArrayOf(1.0f,1.25f,1.5f,2.0f)
+ private var playbackSpeedIndex=0
+ private var activeMediaPlayer:android.media.MediaPlayer?=null
+ private lateinit var speedButton:Button
  private lateinit var info: TextView
  private lateinit var results: LinearLayout
  private lateinit var mainScroll: ScrollView
@@ -99,6 +103,7 @@ class MainActivity : Activity() {
   col.addView(seekButtons)
   col.addView(btn("全屏 / 退出全屏"){toggleFullscreen()})
   col.addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()})
+  speedButton=btn("速度 1.0×"){cyclePlaybackSpeed()};col.addView(speedButton)
   col.addView(btn("继续上次播放"){resumeLastPlayback()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("",13f)
@@ -413,6 +418,18 @@ class MainActivity : Activity() {
   for(i in 0 until history.length()){val item=history.optJSONObject(i) ?: continue;if(item.optString("uri")==uri){item.put("position_ms",0);item.put("duration_ms",0)};updated.put(item)}
   prefs.edit().putString("history_json",updated.toString()).apply()
  }
+ private fun cyclePlaybackSpeed(){
+  playbackSpeedIndex=(playbackSpeedIndex+1)%playbackSpeeds.size
+  val speed=playbackSpeeds[playbackSpeedIndex]
+  speedButton.text="速度 "+String.format("%.2f",speed)+"×"
+  runCatching{
+   if(android.os.Build.VERSION.SDK_INT>=23)activeMediaPlayer?.playbackParams=android.media.PlaybackParams().setSpeed(speed)
+  }.onFailure{toast("当前视频暂不支持变速播放")}
+ }
+ private fun applyPlaybackSpeed(media:android.media.MediaPlayer){
+  activeMediaPlayer=media
+  if(android.os.Build.VERSION.SDK_INT>=23)runCatching{media.playbackParams=android.media.PlaybackParams().setSpeed(playbackSpeeds[playbackSpeedIndex])}
+ }
  private fun seekBy(delta:Int){
   if(!::player.isInitialized || player.duration<=0){toast("视频尚未准备好");return}
   val target=(player.currentPosition.toLong()+delta).coerceIn(0L,player.duration.toLong()).toInt()
@@ -465,13 +482,13 @@ class MainActivity : Activity() {
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")==raw){resume=item.optInt("position_ms",0);break}}
   activePlaybackUri=raw;pendingResumeMs=resume.coerceAtLeast(0)
   player.setOnPreparedListener{media->
-   media.isLooping=false;player.keepScreenOn=true
+   media.isLooping=false;player.keepScreenOn=true;applyPlaybackSpeed(media)
    val duration=media.duration
    if(pendingResumeMs>5000 && duration>0 && pendingResumeMs<duration-5000){player.seekTo(pendingResumeMs);info.text="已恢复上次进度：${pendingResumeMs/60000} 分钟"}else{info.text="正在播放：${title}"}
    player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000);playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)
   }
-  player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);updateProgressUi();clearSavedProgress(raw);info.text="播放完成：${title}"}
-  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  player.setOnCompletionListener{activeMediaPlayer=null;player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);updateProgressUi();clearSavedProgress(raw);info.text="播放完成：${title}"}
+  player.setOnErrorListener{_,_,_->activeMediaPlayer=null;player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",raw).apply()
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
