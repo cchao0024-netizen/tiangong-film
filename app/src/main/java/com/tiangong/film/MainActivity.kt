@@ -62,11 +62,16 @@ class MainActivity : Activity() {
   results.removeAllViews();results.addView(text("正在搜索公开影视资料…",14f))
   thread {
    try {
-    val safeQ=q.replace("\\"," ").replace("\""," ").trim()
-    val query="($safeQ) AND mediatype:(movies)"
+    val terms=q.replace("\\"," ").replace("\""," ").split(Regex("\\s+")).filter{it.isNotBlank()}.distinct().take(8)
+    val clauses=terms.map{term ->
+     val t=term.replace("("," ").replace(")"," ").replace(":"," ").trim()
+     "(title:$t OR description:$t OR subject:$t OR creator:$t)"
+    }
+    if(clauses.isEmpty()) throw Exception("请输入有效关键词")
+    val query="mediatype:movies AND ("+clauses.joinToString(" OR ")+")"
     val uri=Uri.parse("https://archive.org/advancedsearch.php").buildUpon()
-      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title").appendQueryParameter("fl[]","description").appendQueryParameter("fl[]","subject")
-      .appendQueryParameter("rows","50").appendQueryParameter("output","json")
+      .appendQueryParameter("q",query).appendQueryParameter("fl[]","identifier").appendQueryParameter("fl[]","title").appendQueryParameter("fl[]","description").appendQueryParameter("fl[]","subject").appendQueryParameter("fl[]","creator").appendQueryParameter("fl[]","date").appendQueryParameter("fl[]","downloads")
+      .appendQueryParameter("rows","100").appendQueryParameter("output","json")
       .apply { if(sortMode==1) appendQueryParameter("sort[]","downloads desc") else if(sortMode==2) appendQueryParameter("sort[]","date desc") }.build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=15000;requestMethod="GET";setRequestProperty("User-Agent","TiangongFilm/1.0")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
@@ -81,7 +86,7 @@ class MainActivity : Activity() {
       line.addView(btn(if(isFavorite(id)) "★" else "☆"){toggleFavorite(id,title);toast(if(isFavorite(id)) "已收藏" else "已取消收藏")})
       results.addView(line)
      }
-     info.text="找到 ${docs.length()} 条公开影视资料。点击条目查看来源及授权信息。"
+     info.text="本页显示 ${docs.length()} 条结果。支持标题、创作者、主题和简介关键词匹配；可输入单个词或多个词。"
     }
    } catch(e:Exception){runOnUiThread{results.removeAllViews();results.addView(text("搜索失败：请检查网络后重试。"));info.text=e.localizedMessage ?: "网络错误"}}
   }
