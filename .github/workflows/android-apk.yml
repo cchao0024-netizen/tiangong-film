@@ -38,14 +38,14 @@ jobs:
           cp APK_SHA256.txt dist/TianGongFilm/
           printf '天工影视 Android 安装说明\n\n1. 解压本 ZIP。\n2. 点击 app-debug.apk 安装。\n3. 如系统提示，允许本次文件管理器安装应用。\n4. APK 的 SHA256 值见 APK_SHA256.txt。\n' > dist/TianGongFilm/安装说明.txt
           cd dist
-          zip -r "TianGongFilm-V1.4.5-Build-${GITHUB_RUN_NUMBER}.zip" TianGongFilm
-          unzip -t "TianGongFilm-V1.4.5-Build-${GITHUB_RUN_NUMBER}.zip"
-          sha256sum "TianGongFilm-V1.4.5-Build-${GITHUB_RUN_NUMBER}.zip" | tee ZIP_SHA256.txt
+          zip -r "TianGongFilm-V1.4.6-Build-${GITHUB_RUN_NUMBER}.zip" TianGongFilm
+          unzip -t "TianGongFilm-V1.4.6-Build-${GITHUB_RUN_NUMBER}.zip"
+          sha256sum "TianGongFilm-V1.4.6-Build-${GITHUB_RUN_NUMBER}.zip" | tee ZIP_SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: TianGongFilm-V1.4.5-ZIP
+          name: TianGongFilm-V1.4.6-ZIP
           path: |
-            dist/TianGongFilm-V1.4.5-Build-${{ github.run_number }}.zip
+            dist/TianGongFilm-V1.4.6-Build-${{ github.run_number }}.zip
             dist/ZIP_SHA256.txt
           if-no-files-found: error
           retention-days: 30
@@ -53,9 +53,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.4.5-build-${GITHUB_RUN_NUMBER}"
+          TAG="v1.4.6-build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            "dist/TianGongFilm-V1.4.5-Build-${GITHUB_RUN_NUMBER}.zip" \
+            "dist/TianGongFilm-V1.4.6-Build-${GITHUB_RUN_NUMBER}.zip" \
             dist/ZIP_SHA256.txt \
-            --title "天工影视 V1.4.5 Build ${GITHUB_RUN_NUMBER}" \
+            --title "天工影视 V1.4.6 Build ${GITHUB_RUN_NUMBER}" \
             --notes "ZIP 完整交付包，包含 APK、APK SHA256 和中文安装说明。请解压后安装。"
