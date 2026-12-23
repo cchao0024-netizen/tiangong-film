@@ -1,0 +1,24 @@
+name: TianGong Film metadata Worker tests
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/metadata-worker-test.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/metadata-worker-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run Worker unit tests
+        working-directory: backend
+        run: npm test
