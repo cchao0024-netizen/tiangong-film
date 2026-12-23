@@ -160,12 +160,14 @@ class MainActivity : Activity() {
      if(!append)results.removeAllViews()
      tmdbTotalPages=total
      var count=0
+     var adultTaggedCount=0
      for(i in 0 until docs.length()){
       val item=docs.optJSONObject(i) ?: continue
       val type=item.optString("media_type")
       if(type=="person")continue
       if(type!="movie")continue
       if(!item.optBoolean("adult",false))continue
+      adultTaggedCount++
       val genres=item.optJSONArray("genre_ids");var animation=false
       if(genres!=null)for(g in 0 until genres.length())if(genres.optInt(g)==16)animation=true
       if(animation)continue
@@ -189,7 +191,12 @@ class MainActivity : Activity() {
       loadPoster(poster,item.optString("poster_path"))
       count++
      }
-     if(!append && count==0)results.addView(text("没有找到符合年份、语言和地区条件的影视资料。",14f))
+     if(count==0){
+      val reason=if(adultTaggedCount==0) "本页没有返回带成人级标记（adult=true）的电影。TMDB 的成人标记覆盖有限，这不代表关键词下不存在其他成人影视资料。" else "本页有 "+adultTaggedCount+" 条成人标记候选，但没有符合当前年份、语言或地区筛选的结果。"
+      results.addView(text(reason,14f))
+     } else {
+      results.addView(text("本页成人标记候选："+adultTaggedCount+" 条；筛选后显示："+count+" 条。",12f))
+     }
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
      if(tmdbPage<tmdbTotalPages)results.addView(btn("加载更多结果"){loadMoreTmdbResults()})
     }
