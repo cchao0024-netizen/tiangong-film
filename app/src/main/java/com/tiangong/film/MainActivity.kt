@@ -108,15 +108,7 @@ class MainActivity : Activity() {
   col.addView(btn("播放历史"){showHistory()})
   info=text("",13f)
   scroll=ScrollView(this).apply{addView(col)};mainScroll=scroll;setContentView(scroll)
-  if(!prefs.getBoolean("adult_gate_confirmed",false)) showAdultGate()
 
- }
- private fun showAdultGate(){
-  AlertDialog.Builder(this).setTitle("18+ 成人内容提示")
-   .setMessage("本应用搜索范围仅限具有明确18+分级依据的成人真人影视资料。请确认你已年满18岁，并遵守所在地法律及内容平台规则。")
-   .setCancelable(false)
-   .setPositiveButton("我已年满18岁"){_,_->prefs.edit().putBoolean("adult_gate_confirmed",true).apply()}
-   .setNegativeButton("未满18岁，退出"){_,_->finish()}.show()
  }
  private fun hideKeyboard(){
   val manager=getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -202,6 +194,7 @@ class MainActivity : Activity() {
      }
      if(!append && count==0)results.addView(text("没有找到符合年份、语言和地区条件的影视资料。",14f))
      results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
+     if(tmdbPage<tmdbTotalPages)results.addView(btn("加载更多结果"){loadMoreTmdbResults()})
     }
    }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
   }
