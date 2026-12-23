@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,3 +39,14 @@ jobs:
             APK_SHA256.txt
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.0-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            app/build/outputs/apk/debug/app-debug.apk \
+            APK_SHA256.txt \
+            --title "天工影视 V1.0 Build ${GITHUB_RUN_NUMBER}" \
+            --notes "自动构建的 Android 测试版。安装前请核对 SHA256。仅用于合法授权及公开资源播放。"
