@@ -434,7 +434,7 @@ class MainActivity : Activity() {
    player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)
   }
   player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);info.text="播放完成：${title}"}
-  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
   prefs.edit().putString("last_uri",raw).apply()
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
@@ -442,7 +442,7 @@ class MainActivity : Activity() {
   info.text="正在加载视频…";player.setVideoURI(u);player.post{scroll.smoothScrollTo(0,player.top)}
  }
  @Deprecated("Deprecated in Android")
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);startPlayback(uri)}}}
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)}}}
  private fun showHistory(){
   results.removeAllViews()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
@@ -454,11 +454,16 @@ class MainActivity : Activity() {
   for(i in 0 until history.length()){
    val item=history.optJSONObject(i) ?: continue
    val title=item.optString("title","视频");val raw=item.optString("uri")
+   val position=item.optLong("position_ms",0L).coerceAtLeast(0L)
+   val duration=item.optLong("duration_ms",0L).coerceAtLeast(0L)
+   val progress=if(duration>0) " · 已看 "+formatTime(position)+" / "+formatTime(duration) else if(position>0) " · 已看 "+formatTime(position) else " · 未播放"
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
    line.addView(btn("▶  "+title){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("该播放地址已失效")}},LinearLayout.LayoutParams(0,dp(52),1f))
    line.addView(btn("填入地址"){url.setText(raw)})
    results.addView(line)
+   results.addView(text(progress,12f))
   }
  }
+ private fun formatTime(ms:Long):String{val total=(ms/1000).coerceAtLeast(0);val h=total/3600;val m=(total%3600)/60;val s=total%60;return if(h>0)String.format("%d:%02d:%02d",h,m,s) else String.format("%02d:%02d",m,s)}
  private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
 }
