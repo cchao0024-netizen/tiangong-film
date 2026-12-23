@@ -3,6 +3,8 @@ package com.tiangong.film
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
@@ -28,6 +30,9 @@ class MainActivity : Activity() {
  private lateinit var results: LinearLayout
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
+ private val playbackHandler=Handler(Looper.getMainLooper())
+ private var activePlaybackUri=""
+ private var pendingResumeMs=0
  private lateinit var search: EditText
  private lateinit var yearFilter: EditText
  private lateinit var languageFilter: EditText
@@ -368,7 +373,23 @@ class MainActivity : Activity() {
    results.addView(line)
   }
  }
- override fun onPause(){super.onPause();if(::player.isInitialized)player.keepScreenOn=false}
+ override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();player.keepScreenOn=false}}
+ private fun savePlaybackProgress(){
+  if(!::player.isInitialized || activePlaybackUri.isBlank())return
+  val position=runCatching{player.currentPosition}.getOrDefault(0)
+  val duration=runCatching{player.duration}.getOrDefault(0)
+  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val updated=JSONArray()
+  for(i in 0 until history.length()){
+   val item=history.optJSONObject(i) ?: continue
+   if(item.optString("uri")==activePlaybackUri){item.put("position_ms",position);item.put("duration_ms",duration)}
+   updated.put(item)
+  }
+  prefs.edit().putString("history_json",updated.toString()).apply()
+ }
+ private val progressSaver=object:Runnable{
+  override fun run(){if(::player.isInitialized && player.isPlaying)savePlaybackProgress();playbackHandler.postDelayed(this,5000)}
+ }
  private fun toggleFullscreen(){
   if(!fullscreen){
    (player.parent as? ViewGroup)?.removeView(player)
@@ -401,26 +422,24 @@ class MainActivity : Activity() {
   startPlayback(u)
  }
  private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频"){
-  player.setOnPreparedListener{
-   it.isLooping=false
-   player.keepScreenOn=true
-   player.start()
-   info.text="正在播放：${title}"
+  val raw=u.toString()
+  val oldHistory=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  var resume=0
+  for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")==raw){resume=item.optInt("position_ms",0);break}}
+  activePlaybackUri=raw;pendingResumeMs=resume.coerceAtLeast(0)
+  player.setOnPreparedListener{media->
+   media.isLooping=false;player.keepScreenOn=true
+   val duration=media.duration
+   if(pendingResumeMs>5000 && duration>0 && pendingResumeMs<duration-5000){player.seekTo(pendingResumeMs);info.text="已恢复上次进度：${pendingResumeMs/60000} 分钟"}else{info.text="正在播放：${title}"}
+   player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)
   }
-  player.setOnCompletionListener{player.keepScreenOn=false;info.text="播放完成：${title}"}
-  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;info.text="播放失败：此地址可能不是可直接播放的视频流";true}
-  prefs.edit().putString("last_uri",u.toString()).apply()
-  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
-  val updated=JSONArray()
-  updated.put(JSONObject().put("title",title).put("uri",u.toString()))
-  for(i in 0 until history.length()){
-   val old=history.optJSONObject(i) ?: continue
-   if(old.optString("uri")!=u.toString() && updated.length()<20) updated.put(old)
-  }
+  player.setOnCompletionListener{player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);info.text="播放完成：${title}"}
+  player.setOnErrorListener{_,_,_->player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  prefs.edit().putString("last_uri",raw).apply()
+  val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
+  for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
   prefs.edit().putString("history_json",updated.toString()).apply()
-  info.text="正在加载视频…"
-  player.setVideoURI(u)
-  player.post { scroll.smoothScrollTo(0,player.top) }
+  info.text="正在加载视频…";player.setVideoURI(u);player.post{scroll.smoothScrollTo(0,player.top)}
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==pickVideo&&resultCode==RESULT_OK){data?.data?.let{uri->contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);startPlayback(uri)}}}
