@@ -1,2 +1,20 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
-android { namespace 'com.tiangong.film'; compileSdk 35; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }; kotlinOptions { jvmTarget = '17' }; defaultConfig { applicationId 'com.tiangong.film'; minSdk 23; targetSdk 35; versionCode 49; versionName '1.5.6' } }
+
+def metadataBaseUrl = (project.findProperty('METADATA_BASE_URL') ?: System.getenv('METADATA_BASE_URL') ?: '').toString().trim()
+def escapedMetadataBaseUrl = metadataBaseUrl.replace('\\', '\\\\').replace('"', '\\"')
+
+android {
+    namespace 'com.tiangong.film'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    defaultConfig {
+        applicationId 'com.tiangong.film'
+        minSdk 23
+        targetSdk 35
+        versionCode 50
+        versionName '1.5.7'
+        buildConfigField 'String', 'METADATA_BASE_URL', '\"' + escapedMetadataBaseUrl + '\"'
+    }
+}
