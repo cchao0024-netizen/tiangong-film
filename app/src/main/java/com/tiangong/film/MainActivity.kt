@@ -32,6 +32,9 @@ class MainActivity : Activity() {
  private var archiveSearchOffset=0
  private var lastSearchQuery=""
  private var lastSortMode=0
+ private var tmdbPage=1
+ private var tmdbTotalPages=1
+ private var tmdbQuery=""
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -43,6 +46,7 @@ class MainActivity : Activity() {
   search=EditText(this).apply{hint="搜索18+真人影片关键词";maxLines=1}
   col.addView(search)
   col.addView(btn("搜索影视资料"){searchPublicFilms()})
+  col.addView(btn("更多结果"){loadMoreTmdbResults()})
   col.addView(btn("资料库设置"){showCatalogSettings()})
   
   results=LinearLayout(this).apply{orientation=1}
@@ -59,7 +63,7 @@ class MainActivity : Activity() {
   info=text("",13f)
   scroll=ScrollView(this).apply{addView(col)};setContentView(scroll)
   if(!prefs.getBoolean("adult_gate_confirmed",false)) showAdultGate()
-  if(prefs.getString("tmdb_api_key",null).isNullOrBlank()) scroll.post { showCatalogSettings() }
+
  }
  private fun showAdultGate(){
   AlertDialog.Builder(this).setTitle("18+ 成人内容提示")
@@ -78,21 +82,35 @@ class MainActivity : Activity() {
   val q=search.text.toString().trim();if(q.isEmpty()){toast("请输入关键词");return}
   val key=prefs.getString("tmdb_api_key","") ?: ""
   if(key.isBlank()){showCatalogSettings();return}
-  results.removeAllViews();val token=++searchRequestId
+  tmdbQuery=q;tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
+ }
+ private fun loadMoreTmdbResults(){
+  if(tmdbQuery.isBlank()){toast("请先搜索关键词");return}
+  if(tmdbPage>=tmdbTotalPages){toast("已经没有更多结果");return}
+  tmdbPage++;fetchTmdbPage(append=true)
+ }
+ private fun fetchTmdbPage(append:Boolean){
+  val q=tmdbQuery;val page=tmdbPage;val token=++searchRequestId
+  val key=prefs.getString("tmdb_api_key","") ?: ""
   thread {
    try{
-    val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","false").appendQueryParameter("language","zh-CN").appendQueryParameter("page","1").appendQueryParameter("api_key",key).build()
+    val uri=Uri.parse("https://api.themoviedb.org/3/search/multi").buildUpon().appendQueryParameter("query",q).appendQueryParameter("include_adult","false").appendQueryParameter("language","zh-CN").appendQueryParameter("page",page.toString()).appendQueryParameter("api_key",key).build()
     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
     val body=conn.inputStream.bufferedReader().use{it.readText()};conn.disconnect()
-    val docs=JSONObject(body).optJSONArray("results") ?: JSONArray()
+    val response=JSONObject(body);val docs=response.optJSONArray("results") ?: JSONArray()
+    val total=response.optInt("total_pages",1)
     runOnUiThread{
      if(token!=searchRequestId)return@runOnUiThread
-     results.removeAllViews()
+     if(!append)results.removeAllViews()
+     tmdbTotalPages=total
      var count=0
      for(i in 0 until docs.length()){
       val item=docs.optJSONObject(i) ?: continue
       val type=item.optString("media_type");if(type!="movie" && type!="tv")continue
       if(item.optBoolean("adult",false))continue
+      val genres=item.optJSONArray("genre_ids");var animation=false
+      if(genres!=null)for(g in 0 until genres.length())if(genres.optInt(g)==16)animation=true
+      if(animation)continue
       val title=item.optString("title",item.optString("name",""));if(title.isBlank())continue
       val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
       val overview=item.optString("overview")
@@ -100,12 +118,13 @@ class MainActivity : Activity() {
       line.addView(btn(title){showCatalogDetails(item)},LinearLayout.LayoutParams(0,dp(52),1f))
       line.addView(btn(if(isFavorite(item.optString("id"))) "★" else "☆"){toggleFavorite(item.optString("id"),title)})
       results.addView(line)
-      results.addView(text(listOf(type.uppercase(),date,overview).filter{it.isNotBlank()}.joinToString(" · "),12f))
+      if(date.isNotBlank() || overview.isNotBlank())results.addView(text(listOf(type.uppercase(),date,overview).filter{it.isNotBlank()}.joinToString(" · "),12f))
       count++
      }
-     if(count==0)results.addView(text("没有找到匹配的成熟分级影视资料。",14f))
+     if(!append && count==0)results.addView(text("没有找到符合筛选条件的影视资料。",14f))
+     results.addView(text("第 "+tmdbPage+" / "+tmdbTotalPages+" 页",12f))
     }
-   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
+   }catch(e:Exception){runOnUiThread{if(token==searchRequestId){if(!append)results.removeAllViews();results.addView(text("资料库查询失败，请检查 API Key 和网络。"))}}}
   }
  }
  private fun showCatalogDetails(item:JSONObject){
