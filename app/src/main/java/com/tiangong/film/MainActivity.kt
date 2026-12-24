@@ -661,24 +661,51 @@ class MainActivity : Activity() {
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return;data?.data?.let{uri->when(requestCode){pickVideo->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)};pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}}}}
+ private fun playlistUriKey(raw:String):String{
+  val uri=runCatching{Uri.parse(raw.trim())}.getOrNull() ?: return raw.trim()
+  return runCatching{uri.buildUpon().encodedAuthority(uri.encodedAuthority?.lowercase()).fragment(null).build().toString()}.getOrDefault(raw.trim())
+ }
+ private fun removeDuplicatePlaylistItems(){
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val seen=HashSet<String>();val kept=JSONArray();var removed=0
+  for(i in 0 until entries.length()){
+   val item=entries.optJSONObject(i) ?: continue
+   val key=playlistUriKey(item.optString("uri"))
+   if(key.isBlank() || !seen.add(key)){removed++;continue}
+   kept.put(item)
+  }
+  if(removed==0){toast("没有发现重复播放地址");return}
+  AlertDialog.Builder(this).setMessage("发现 $removed 条重复地址。将保留每个地址的第一条记录及其检测状态。确定清理？").setNegativeButton("取消",null).setPositiveButton("清理"){_,_->prefs.edit().putString("playlist_json",kept.toString()).apply();showPlaylist();toast("已清理 $removed 条重复地址")}.show()
+ }
  private fun importPlaylist(uri:Uri){
   thread {
    try{
     val raw=contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()} ?: throw IllegalStateException("无法读取播放列表文件")
-    val entries=JSONArray();var title="未命名视频"
+    val imported=JSONArray();var title="未命名视频"
     for(lineRaw in raw.lines()){
      val line=lineRaw.trim();if(line.isBlank())continue
      if(line.startsWith("#EXTINF",true)){title=line.substringAfter(',',"未命名视频").trim().ifBlank{"未命名视频"};continue}
      if(line.startsWith("#"))continue
      val video=runCatching{Uri.parse(line)}.getOrNull() ?: continue
      if(video.scheme!="https" || video.host.isNullOrBlank())continue
-     entries.put(JSONObject().put("title",title).put("uri",video.toString()))
+     imported.put(JSONObject().put("title",title).put("uri",video.toString()))
      title="未命名视频"
     }
     runOnUiThread{
-     if(entries.length()==0){toast("没有找到有效的 HTTPS 视频地址");return@runOnUiThread}
-     prefs.edit().putString("playlist_json",entries.toString()).apply()
-     toast("已导入 "+entries.length()+" 条授权播放地址")
+     if(imported.length()==0){toast("没有找到有效的 HTTPS 视频地址");return@runOnUiThread}
+     val merged=JSONArray();val seen=HashSet<String>()
+     val existing=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+     var duplicateCount=0
+     for(source in listOf(existing,imported)){
+      for(i in 0 until source.length()){
+       val item=source.optJSONObject(i) ?: continue
+       val key=playlistUriKey(item.optString("uri"))
+       if(key.isBlank() || !seen.add(key)){duplicateCount++;continue}
+       merged.put(JSONObject(item.toString()))
+      }
+     }
+     prefs.edit().putString("playlist_json",merged.toString()).apply()
+     toast("新增 ${imported.length()-duplicateCount.coerceAtMost(imported.length())} 条；合并后共 ${merged.length()} 条，跳过重复 $duplicateCount 条")
      showPlaylist()
     }
    }catch(e:Exception){runOnUiThread{toast(e.message ?: "播放列表导入失败")}}
@@ -743,6 +770,8 @@ class MainActivity : Activity() {
   val uncertainCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="uncertain"}
   val uncheckedCount=(0 until entries.length()).count{(entries.optJSONObject(it)?.optLong("check_time",0L) ?: 0L)==0L}
   results.addView(text("已导入 ${entries.length()} 条 · 可响应 $responsiveCount · 确认失效 $missingCount · 未判定 $uncertainCount · 未检测 $uncheckedCount",13f))
+  val duplicateCount=(0 until entries.length()).count{i->val key=playlistUriKey(entries.optJSONObject(i)?.optString("uri") ?: "");key.isNotBlank() && (0 until i).any{j->playlistUriKey(entries.optJSONObject(j)?.optString("uri") ?: "")==key}}
+  if(duplicateCount>0)results.addView(btn("清理重复地址（$duplicateCount）"){removeDuplicatePlaylistItems()})
   results.addView(btn("检测下一批（最多 50 条）"){
    val next=(0 until entries.length()).firstOrNull{(entries.optJSONObject(it)?.optLong("check_time",0L) ?: 0L)==0L} ?: entries.length()
    checkPlaylistLinks(next)
