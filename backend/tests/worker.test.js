@@ -90,3 +90,25 @@ test("upstream rate limit is surfaced as 429 and not cached", async () => {
 });
 
 test("detail upstream network failure returns controlled 502", async () => { const originalFetch=globalThis.fetch; globalThis.fetch=async()=>{ throw new Error("private network detail"); }; try { const response=await worker.fetch(request("/v1/movie/123"),{TMDB_READ_TOKEN:"test-token"}); assert.equal(response.status,502); assert.equal((await response.json()).error,"metadata_upstream_unavailable"); } finally { globalThis.fetch=originalFetch; } });
+test("invalid upstream JSON is rejected without leaking body", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("not-json-secret", { status: 200 });
+  try {
+    const response = await worker.fetch(request("/v1/search/movie?q=test"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error, "invalid_upstream_response");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("upstream authorization failure is normalized and not cached", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("private token diagnostic", { status: 401 });
+  try {
+    const response = await worker.fetch(request("/v1/search/movie?q=test"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.equal(body.error, "metadata_upstream_error");
+    assert.equal(JSON.stringify(body).includes("private token"), false);
+  } finally { globalThis.fetch = originalFetch; }
+});
