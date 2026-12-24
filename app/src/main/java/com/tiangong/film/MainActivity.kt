@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.view.View
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
+import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -525,14 +526,26 @@ class MainActivity : Activity() {
  private val uiProgressUpdater=object:Runnable{
   override fun run(){if(::player.isInitialized){updateProgressUi();if(player.isPlaying)playbackHandler.postDelayed(this,500)}}
  }
+ private fun applyImmersiveFullscreen(){
+  if(fullscreen)window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+ }
  private fun toggleFullscreen(){
   if(!fullscreen){
    (player.parent as? ViewGroup)?.removeView(player)
    requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
    player.layoutParams=ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
-   setContentView(FrameLayout(this).apply{addView(player,FrameLayout.LayoutParams(-1,-1))})
-   window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+   val frame=FrameLayout(this)
+   frame.addView(player,FrameLayout.LayoutParams(-1,-1))
+   val exit=Button(this).apply{
+    text="退出全屏"
+    textSize=13f
+    alpha=0.88f
+    setOnClickListener{exitFullscreen()}
+   }
+   frame.addView(exit,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply{setMargins(0,dp(18),dp(18),0)})
+   setContentView(frame)
    fullscreen=true
+   applyImmersiveFullscreen()
   }else{exitFullscreen()}
  }
  private fun exitFullscreen(){
@@ -549,6 +562,10 @@ class MainActivity : Activity() {
   fullscreen=false
  }
  override fun onBackPressed(){if(fullscreen){exitFullscreen()}else{super.onBackPressed()}}
+ override fun onWindowFocusChanged(hasFocus:Boolean){
+  super.onWindowFocusChanged(hasFocus)
+  if(hasFocus)applyImmersiveFullscreen()
+ }
 
 
  private fun playUrl(raw:String){
