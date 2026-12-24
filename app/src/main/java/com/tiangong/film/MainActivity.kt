@@ -168,10 +168,6 @@ class MainActivity : Activity() {
      synchronized(searchResponseCache){searchResponseCache[cacheKey]=System.currentTimeMillis() to responseBody}
      responseBody
     }
-     val code=runCatching{JSONObject(body).optString("error")}.getOrDefault("")
-     val message=when(status){503->"天工影视在线资料服务尚未部署或尚未配置";429->"资料服务请求过于频繁，请稍后再试";502->"资料服务暂时无法连接上游，请稍后重试";401,403->"资料服务授权配置异常，请联系维护者";else->"资料搜索失败（HTTP "+status+"）"}
-     throw IllegalStateException(if(code.isBlank())message else message+"（"+code+"）")
-    }
     val response=JSONObject(body);val docs=response.optJSONArray("results") ?: JSONArray()
     val total=response.optInt("total_pages",1)
     runOnUiThread{
