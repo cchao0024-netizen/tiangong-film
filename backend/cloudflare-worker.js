@@ -50,9 +50,10 @@ export default {
       const body = await upstream.text();
       if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502, { "cache-control": "no-store" });
       let payload;
-      try { payload = JSON.parse(body); } catch { return json({ error: "invalid_upstream_response" }, 502); }
-      const results = (payload.results || []).filter(item =>
-        item && item.adult === true && !((item.genre_ids || []).includes(16))
+      try { payload = JSON.parse(body); } catch { return json({ error: "invalid_upstream_response" }, 502, { "cache-control": "no-store" }); }
+      if (!payload || !Array.isArray(payload.results)) return json({ error: "invalid_upstream_response" }, 502, { "cache-control": "no-store" });
+      const results = payload.results.filter(item =>
+        item && item.adult === true && Array.isArray(item.genre_ids) && !item.genre_ids.includes(16)
       );
       return json({ page: payload.page || page, total_pages: payload.total_pages || 1, total_results: results.length, results });
     }
