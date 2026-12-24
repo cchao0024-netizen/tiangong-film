@@ -67,6 +67,7 @@ class MainActivity : Activity() {
  private val posterCache=object:LinkedHashMap<String,Bitmap>(32,0.75f,true) { override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>?):Boolean = size>80 }
  private val posterPending=mutableSetOf<String>()
  private val movieDetailCache=object:LinkedHashMap<String,JSONObject>(24,0.75f,true){override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JSONObject>?):Boolean=size>60}
+ private val searchResponseCache=object:LinkedHashMap<String,Pair<Long,String>>(24,0.75f,true){override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Pair<Long,String>>?):Boolean=size>30}
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private val pickPlaylist = 4103
@@ -150,13 +151,23 @@ class MainActivity : Activity() {
   val q=tmdbQuery;val page=tmdbPage;val token=++searchRequestId
   thread {
    try{
-    val uri=Uri.parse(BuildConfig.METADATA_BASE_URL.trimEnd('/')+"/v1/search/movie").buildUpon().appendQueryParameter("q",q).appendQueryParameter("page",page.toString()).build()
-    val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
-    val status=conn.responseCode
-    val stream=if(status in 200..299)conn.inputStream else conn.errorStream
-    val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
-    conn.disconnect()
-    if(status !in 200..299){
+    val cacheKey=q.lowercase().trim()+"|"+page
+    val cached=synchronized(searchResponseCache){searchResponseCache[cacheKey]?.takeIf{System.currentTimeMillis()-it.first<300000L}?.second}
+    val body=if(cached!=null)cached else {
+     val uri=Uri.parse(BuildConfig.METADATA_BASE_URL.trimEnd('/')+"/v1/search/movie").buildUpon().appendQueryParameter("q",q).appendQueryParameter("page",page.toString()).build()
+     val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=12000;readTimeout=18000;requestMethod="GET";setRequestProperty("Accept","application/json")}
+     val status=conn.responseCode
+     val stream=if(status in 200..299)conn.inputStream else conn.errorStream
+     val responseBody=stream?.bufferedReader()?.use{it.readText()} ?: ""
+     conn.disconnect()
+     if(status !in 200..299){
+      val code=runCatching{JSONObject(responseBody).optString("error")}.getOrDefault("")
+      val message=when(status){503->"天工影视在线资料服务尚未部署或尚未配置";429->"资料服务请求过于频繁，请稍后再试";502->"资料服务暂时无法连接上游，请稍后重试";401,403->"资料服务授权配置异常，请联系维护者";else->"资料搜索失败（HTTP "+status+"）"}
+      throw IllegalStateException(if(code.isBlank())message else message+"（"+code+"）")
+     }
+     synchronized(searchResponseCache){searchResponseCache[cacheKey]=System.currentTimeMillis() to responseBody}
+     responseBody
+    }
      val code=runCatching{JSONObject(body).optString("error")}.getOrDefault("")
      val message=when(status){503->"天工影视在线资料服务尚未部署或尚未配置";429->"资料服务请求过于频繁，请稍后再试";502->"资料服务暂时无法连接上游，请稍后重试";401,403->"资料服务授权配置异常，请联系维护者";else->"资料搜索失败（HTTP "+status+"）"}
      throw IllegalStateException(if(code.isBlank())message else message+"（"+code+"）")
