@@ -543,6 +543,15 @@ class MainActivity : Activity() {
     setOnClickListener{exitFullscreen()}
    }
    frame.addView(exit,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply{setMargins(0,dp(18),dp(18),0)})
+   val controls=LinearLayout(this).apply{
+    orientation=LinearLayout.HORIZONTAL
+    setPadding(dp(8),dp(4),dp(8),dp(4))
+    setBackgroundColor(Color.argb(150,0,0,0))
+    addView(btn("⏪ 15秒"){seekBy(-15000)},LinearLayout.LayoutParams(0,dp(48),1f))
+    addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()},LinearLayout.LayoutParams(0,dp(48),1f))
+    addView(btn("⏩ 15秒"){seekBy(15000)},LinearLayout.LayoutParams(0,dp(48),1f))
+   }
+   frame.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(12),0,dp(12),dp(18))})
    setContentView(frame)
    fullscreen=true
    applyImmersiveFullscreen()
@@ -586,7 +595,19 @@ class MainActivity : Activity() {
    player.start();playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000);playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)
   }
   player.setOnCompletionListener{activeMediaPlayer=null;player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);updateProgressUi();clearSavedProgress(raw);info.text="播放完成：${title}"}
-  player.setOnErrorListener{_,_,_->activeMediaPlayer=null;player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);savePlaybackProgress();info.text="播放失败：此地址可能不是可直接播放的视频流";true}
+  player.setOnErrorListener{_,what,extra->
+   activeMediaPlayer=null;player.keepScreenOn=false
+   playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);savePlaybackProgress()
+   val reason=when(what){
+    android.media.MediaPlayer.MEDIA_ERROR_SERVER_DIED->"播放服务意外中断"
+    android.media.MediaPlayer.MEDIA_ERROR_NOT_VALID_FOR_PROGRESSIVE_PLAYBACK->"该地址不是可渐进播放的视频文件"
+    android.media.MediaPlayer.MEDIA_ERROR_IO->"网络读取失败，请检查地址或网络"
+    android.media.MediaPlayer.MEDIA_ERROR_MALFORMED->"视频格式或媒体数据损坏"
+    android.media.MediaPlayer.MEDIA_ERROR_UNSUPPORTED->"设备不支持该视频编码格式"
+    else->"视频源不可用或格式不受支持"
+   }
+   info.text="播放失败：$reason（错误 $what/$extra）";true
+  }
   prefs.edit().putString("last_uri",raw).apply()
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
