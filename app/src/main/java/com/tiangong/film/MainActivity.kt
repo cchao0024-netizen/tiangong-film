@@ -290,17 +290,23 @@ class MainActivity : Activity() {
    if(score>0) Pair(item,score) else null
   }.sortedByDescending{it.second}
   if(ranked.isEmpty())return false
-  val best=ranked.first().second
-  val matches=ranked.filter{it.second==best}.map{it.first}
-  if(matches.size==1){
-   val item=matches[0]
+  val exact=ranked.filter{it.second>=100}
+  val candidates=if(exact.isNotEmpty())exact else ranked.take(8)
+  if(exact.size==1){
+   val item=exact[0].first
    val uri=runCatching{Uri.parse(item.optString("uri"))}.getOrNull()
    if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank()){startPlayback(uri,title);return true}
    toast("播放地址无效，请重新导入播放列表");return true
   }
-  val labels=matches.mapIndexed{index,item->(index+1).toString()+". "+item.optString("title","视频")+"  ·  "+(runCatching{Uri.parse(item.optString("uri")).host}.getOrNull() ?: "未知来源")}.toTypedArray()
-  AlertDialog.Builder(this).setTitle("选择匹配的播放资源").setItems(labels){_,which->
-   val selected=matches[which]
+  val labels=candidates.mapIndexed{index,pair->
+   val item=pair.first
+   val score=pair.second.coerceAtMost(100)
+   val host=runCatching{Uri.parse(item.optString("uri")).host}.getOrNull() ?: "未知来源"
+   (index+1).toString()+". "+item.optString("title","视频")+"  · 匹配 "+score+"% · "+host
+  }.toTypedArray()
+  val dialogTitle=if(exact.isNotEmpty())"选择完全匹配的播放资源" else "选择相似匹配的播放资源"
+  AlertDialog.Builder(this).setTitle(dialogTitle).setItems(labels){_,which->
+   val selected=candidates[which].first
    val uri=runCatching{Uri.parse(selected.optString("uri"))}.getOrNull()
    if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank())startPlayback(uri,title) else toast("播放地址无效，请重新导入播放列表")
   }.setNegativeButton("取消",null).show()
