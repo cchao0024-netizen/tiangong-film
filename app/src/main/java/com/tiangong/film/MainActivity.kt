@@ -767,6 +767,11 @@ class MainActivity : Activity() {
   if(removed==0){toast("没有确认失效的地址");return}
   AlertDialog.Builder(this).setMessage("将清理 $removed 条服务器明确返回 404/410 的地址。其他无法判定的地址会保留。确定继续？").setNegativeButton("取消",null).setPositiveButton("清理"){_,_->prefs.edit().putString("playlist_json",kept.toString()).apply();showPlaylist();toast("已清理 $removed 条确认失效地址")}.show()
  }
+ private fun playlistSourceLabel(raw:String):String{
+  val uri=runCatching{Uri.parse(raw)}.getOrNull()
+  val host=uri?.host?.lowercase()?.removePrefix("www.")
+  return host?.takeIf{it.isNotBlank()} ?: "本地或未知来源"
+ }
  private fun showPlaylist(){
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
@@ -788,8 +793,6 @@ class MainActivity : Activity() {
   filterOptions.forEach{(key,label)->filters.addView(btn(label){playlistFilter=key;showPlaylist()},LinearLayout.LayoutParams(0,dp(44),1f))}
   results.addView(filters)
   if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
-  val confirmedMissing=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="missing"}
-  if(confirmedMissing>0)results.addView(btn("清理确认失效地址（$confirmedMissing）"){removeConfirmedMissingPlaylistItems()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   for(i in 0 until entries.length()){
    val item=entries.optJSONObject(i) ?: continue
@@ -798,7 +801,7 @@ class MainActivity : Activity() {
    val matchesFilter=when(playlistFilter){"all"->true;"unchecked"->item.optLong("check_time",0L)==0L;else->status==playlistFilter}
    if(!matchesFilter)continue
    val checkLabel=when(status){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 跳过";else->" · 未检测"}
-   results.addView(btn("▶  "+title+checkLabel){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
+   results.addView(btn("▶  "+title+checkLabel+" · "+playlistSourceLabel(raw)){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
   }
  }
  private fun resumeLastPlayback(){
