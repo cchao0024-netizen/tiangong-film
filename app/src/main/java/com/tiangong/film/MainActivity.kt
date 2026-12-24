@@ -495,6 +495,17 @@ class MainActivity : Activity() {
   }
   prefs.edit().putString("history_json",updated.toString()).apply()
  }
+ private var playbackLoadToken=0
+ private val playbackLoadTimeout=object:Runnable{
+  override fun run(){
+   if(!::info.isInitialized || !::retryButton.isInitialized)return
+   if(info.text.toString()=="正在加载视频…"){
+    info.text="加载超时：视频源未能及时响应，请检查网络或尝试其他播放地址"
+    retryButton.visibility=View.VISIBLE
+    player.keepScreenOn=false
+   }
+  }
+ }
  private val progressSaver=object:Runnable{
   override fun run(){if(::player.isInitialized && player.isPlaying){savePlaybackProgress();playbackHandler.postDelayed(this,5000)}}
  }
@@ -590,6 +601,8 @@ class MainActivity : Activity() {
   if(u.scheme!="https" && u.scheme!="content"){toast("播放地址必须是有效的 HTTPS 或本地授权文件");return}
   if(u.scheme=="https" && u.host.isNullOrBlank()){toast("播放地址域名无效");return}
   val raw=u.toString()
+  playbackLoadToken++
+  playbackHandler.removeCallbacks(playbackLoadTimeout)
   lastPlaybackTitle=title
   if(::retryButton.isInitialized)retryButton.visibility=View.GONE
   val oldHistory=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
@@ -597,6 +610,7 @@ class MainActivity : Activity() {
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")==raw){resume=item.optInt("position_ms",0);break}}
   activePlaybackUri=raw;pendingResumeMs=resume.coerceAtLeast(0)
   player.setOnPreparedListener{media->
+   playbackHandler.removeCallbacks(playbackLoadTimeout)
    if(::retryButton.isInitialized)retryButton.visibility=View.GONE
    media.isLooping=false;player.keepScreenOn=true;applyPlaybackSpeed(media)
    val duration=media.duration
@@ -605,6 +619,7 @@ class MainActivity : Activity() {
   }
   player.setOnCompletionListener{activeMediaPlayer=null;player.keepScreenOn=false;playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);updateProgressUi();clearSavedProgress(raw);info.text="播放完成：${title}"}
   player.setOnErrorListener{_,what,extra->
+   playbackHandler.removeCallbacks(playbackLoadTimeout)
    activeMediaPlayer=null;player.keepScreenOn=false
    playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);savePlaybackProgress()
    val reason=when(what){
@@ -623,7 +638,9 @@ class MainActivity : Activity() {
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
   prefs.edit().putString("history_json",updated.toString()).apply()
-  info.text="正在加载视频…";player.setVideoURI(u);player.post{scroll.smoothScrollTo(0,player.top)}
+  info.text="正在加载视频…"
+  playbackHandler.postDelayed(playbackLoadTimeout,30000)
+  player.setVideoURI(u);player.post{scroll.smoothScrollTo(0,player.top)}
  }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return;data?.data?.let{uri->when(requestCode){pickVideo->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)};pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}}}}
