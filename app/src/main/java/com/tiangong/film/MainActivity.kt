@@ -263,7 +263,7 @@ class MainActivity : Activity() {
      val stream=if(status in 200..299)conn.inputStream else conn.errorStream
      val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
      conn.disconnect()
-     if(status !in 200..299)throw IllegalStateException("详情请求失败（HTTP "+status+"）")
+     if(status !in 200..299){val code=runCatching{JSONObject(body).optString("error")}.getOrDefault("");val message=when(status){503->"天工影视在线资料服务尚未部署或尚未配置";429->"资料服务请求过于频繁，请稍后再试";502->"资料服务暂时无法连接上游，请稍后重试";401,403->"资料服务授权配置异常，请联系维护者";else->"影片详情获取失败（HTTP "+status+"）"};throw IllegalStateException(if(code.isBlank())message else message+"（"+code+"）")}
      JSONObject(body).also{obj->synchronized(movieDetailCache){movieDetailCache[id]=JSONObject(obj.toString())}}
     }
     val countries=detail.optJSONArray("production_countries") ?: JSONArray()
