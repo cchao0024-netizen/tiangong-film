@@ -68,7 +68,12 @@ export default {
       }
       const body = await upstream.text();
       if (!upstream.ok) return json({ error: "metadata_upstream_error", upstreamStatus: upstream.status }, upstream.status === 429 ? 429 : 502, { "cache-control": "no-store" });
-      return new Response(body, { status: 200, headers: JSON_HEADERS });
+      let movie;
+      try { movie = JSON.parse(body); } catch { return json({ error: "invalid_upstream_response" }, 502, { "cache-control": "no-store" }); }
+      if (!movie || movie.adult !== true || (movie.genres || []).some(genre => genre && genre.id === 16)) {
+        return json({ error: "movie_not_in_adult_catalog" }, 404, { "cache-control": "no-store" });
+      }
+      return json(movie);
     }
     return json({ error: "not_found" }, 404);
   }
