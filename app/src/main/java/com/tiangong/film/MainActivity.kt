@@ -64,6 +64,7 @@ class MainActivity : Activity() {
  private var tmdbYear=""
  private var tmdbLanguage=""
  private var tmdbCountry=""
+ private var tmdbSortMode=0
  private val posterCache=object:LinkedHashMap<String,Bitmap>(32,0.75f,true) { override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Bitmap>?):Boolean = size>80 }
  private val posterPending=mutableSetOf<String>()
  private val movieDetailCache=object:LinkedHashMap<String,JSONObject>(24,0.75f,true){override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JSONObject>?):Boolean=size>60}
@@ -86,6 +87,7 @@ class MainActivity : Activity() {
   col.addView(languageFilter)
   countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB，可留空）";maxLines=1}
   col.addView(countryFilter)
+  col.addView(btn("排序方式：热度优先"){showCatalogSortOptions()})
   col.addView(btn("搜索影视资料"){hideKeyboard();searchPublicFilms()})
   col.addView(btn("清除筛选"){yearFilter.setText("");languageFilter.setText("");countryFilter.setText("");results.removeAllViews();tmdbQuery="";toast("筛选条件已清除")})
   col.addView(btn("搜索历史"){showSearchHistory()})
@@ -139,6 +141,15 @@ class MainActivity : Activity() {
   }
   tmdbLoading=false;tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
+ private fun showCatalogSortOptions(){
+  val options=arrayOf("热度优先","评分优先","最新上映优先")
+  AlertDialog.Builder(this).setTitle("搜索结果排序").setSingleChoiceItems(options,tmdbSortMode){dialog,which->
+   tmdbSortMode=which
+   val label=options[which]
+   if(::results.isInitialized && tmdbQuery.isNotBlank()){tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(false)}
+   toast("排序方式：$label");dialog.dismiss()
+  }.setNegativeButton("取消",null).show()
+ }
  private fun loadMoreTmdbResults(){
   if(tmdbQuery.isBlank()){toast("请先搜索关键词");return}
   if(tmdbLoading){toast("正在查询，请稍候");return}
@@ -177,9 +188,9 @@ class MainActivity : Activity() {
      tmdbTotalPages=total
      var count=0
      var adultTaggedCount=0
+     val eligible=mutableListOf<JSONObject>()
      for(i in 0 until docs.length()){
       val item=docs.optJSONObject(i) ?: continue
-      val type="movie"
       if(!item.optBoolean("adult",false))continue
       adultTaggedCount++
       val genres=item.optJSONArray("genre_ids");var animation=false
@@ -191,6 +202,18 @@ class MainActivity : Activity() {
       val language=item.optString("original_language").lowercase()
       if(tmdbLanguage.isNotBlank() && language!=tmdbLanguage)continue
       if(tmdbCountry.isNotBlank() && !matchesCountry(item,tmdbCountry,language))continue
+      eligible.add(item)
+     }
+     val ordered=when(tmdbSortMode){
+      1->eligible.sortedByDescending{it.optDouble("vote_average",0.0)}
+      2->eligible.sortedByDescending{it.optString("release_date",it.optString("first_air_date",""))}
+      else->eligible.sortedByDescending{it.optDouble("popularity",0.0)}
+     }
+     for(item in ordered){
+      val type="movie"
+      val title=item.optString("title",item.optString("name",""))
+      val date=item.optString("release_date",item.optString("first_air_date","")).take(4)
+      val language=item.optString("original_language").lowercase()
       val overview=item.optString("overview")
       val card=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(0,dp(6),0,dp(6))}
       val poster=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.LTGRAY)}
