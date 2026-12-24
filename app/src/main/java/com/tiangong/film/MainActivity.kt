@@ -81,15 +81,12 @@ class MainActivity : Activity() {
   search=EditText(this).apply{hint="搜索影视关键词";maxLines=1;imeOptions=EditorInfo.IME_ACTION_SEARCH}
   search.setOnEditorActionListener{_,action,_ -> if(action==EditorInfo.IME_ACTION_SEARCH){hideKeyboard();searchPublicFilms();true}else false}
   col.addView(search)
-  yearFilter=EditText(this).apply{hint="年份筛选（可留空，例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1}
-  col.addView(yearFilter)
-  languageFilter=EditText(this).apply{hint="语言筛选（en / ja / ko / zh，可留空）";maxLines=1}
-  col.addView(languageFilter)
-  countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB，可留空）";maxLines=1}
-  col.addView(countryFilter)
+  yearFilter=EditText(this).apply{hint="年份筛选（例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1}
+  languageFilter=EditText(this).apply{hint="语言代码（en / ja / ko / zh）";maxLines=1}
+  countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB）";maxLines=1}
+  col.addView(btn("筛选条件"){showCatalogFilters()})
   col.addView(btn("排序方式：热度优先"){showCatalogSortOptions()})
   col.addView(btn("搜索影视资料"){hideKeyboard();searchPublicFilms()})
-  col.addView(btn("清除筛选"){yearFilter.setText("");languageFilter.setText("");countryFilter.setText("");results.removeAllViews();tmdbQuery="";toast("筛选条件已清除")})
   col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
   
@@ -140,6 +137,30 @@ class MainActivity : Activity() {
    return
   }
   tmdbLoading=false;tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
+ }
+ private fun showCatalogFilters(){
+  val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(4),dp(8),0)}
+  val year=EditText(this).apply{hint="年份（例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1;setText(yearFilter.text)}
+  val language=EditText(this).apply{hint="语言代码（en / ja / ko / zh）";maxLines=1;setText(languageFilter.text)}
+  val country=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB）";maxLines=1;setText(countryFilter.text)}
+  panel.addView(text("年份",13f));panel.addView(year)
+  panel.addView(text("语言",13f));panel.addView(language)
+  panel.addView(text("国家/地区",13f));panel.addView(country)
+  val dialog=AlertDialog.Builder(this).setTitle("筛选条件").setView(panel)
+   .setNegativeButton("取消",null)
+   .setNeutralButton("清除"){_,_->
+    yearFilter.setText("");languageFilter.setText("");countryFilter.setText("")
+    if(tmdbQuery.isNotBlank()){tmdbYear="";tmdbLanguage="";tmdbCountry="";tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(false)}
+    toast("筛选条件已清除")
+   }
+   .setPositiveButton("应用"){_,_->
+    yearFilter.setText(year.text.toString().trim())
+    languageFilter.setText(language.text.toString().trim())
+    countryFilter.setText(country.text.toString().trim())
+    if(tmdbQuery.isNotBlank())searchPublicFilms()
+    else toast("筛选条件已保存，搜索时生效")
+   }.create()
+  dialog.show()
  }
  private fun showCatalogSortOptions(){
   val options=arrayOf("热度优先","评分优先","最新上映优先")
