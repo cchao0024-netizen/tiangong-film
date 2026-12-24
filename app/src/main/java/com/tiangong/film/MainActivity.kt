@@ -180,7 +180,7 @@ class MainActivity : Activity() {
       val poster=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.LTGRAY)}
       card.addView(poster,LinearLayout.LayoutParams(dp(88),dp(128)))
       val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
-      details.addView(btn(title){showCatalogDetails(item)})
+      details.addView(btn(title){if(!tryPlayMatchingPlaylistItem(title))showCatalogDetails(item)})
       details.addView(text(listOf(type.uppercase(),date,language.uppercase(),if(item.has("vote_average")) "评分 "+String.format("%.1f",item.optDouble("vote_average")) else "").filter{it.isNotBlank()}.joinToString(" · "),12f))
       details.addView(text(overview,12f))
       details.addView(btn(if(isFavorite(item.optString("id"))) "★ 已收藏" else "☆ 收藏"){toggleFavorite(item.optString("id"),title)})
@@ -247,6 +247,20 @@ class MainActivity : Activity() {
   AlertDialog.Builder(this).setTitle("搜索历史").setItems(values.toTypedArray()){_,which->
    search.setText(values[which]);search.setSelection(search.text.length);searchPublicFilms()
   }.setNegativeButton("关闭",null).setNeutralButton("清空"){_,_->prefs.edit().remove("search_terms").apply()}.show()
+ }
+ private fun normalizeCatalogTitle(value:String):String=value.trim().lowercase().filter{it.isLetterOrDigit()}
+ private fun tryPlayMatchingPlaylistItem(title:String):Boolean{
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val key=normalizeCatalogTitle(title)
+  if(key.isBlank())return false
+  val matches=(0 until entries.length()).mapNotNull{entries.optJSONObject(it)}.filter{normalizeCatalogTitle(it.optString("title"))==key}
+  if(matches.size==1){
+   val item=matches[0]
+   val uri=runCatching{Uri.parse(item.optString("uri"))}.getOrNull()
+   if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank()){startPlayback(uri,title);return true}
+  }
+  if(matches.size>1){toast("播放列表中有多个同名资源，请从播放列表中选择");showPlaylist();return true}
+  return false
  }
  private fun showCatalogDetails(item:JSONObject){
   val id=item.optString("id")
