@@ -46,7 +46,7 @@ test("details route proxies release date metadata", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     assert.match(String(url), /movie\/123/);
-    return Response.json({ id: 123, release_dates: { results: [] } });
+    return Response.json({ id: 123, adult: true, genres: [{ id: 18 }], release_dates: { results: [] } });
   };
   try {
     const response = await worker.fetch(request("/v1/movie/123"), { TMDB_READ_TOKEN: "test-token" });
@@ -110,5 +110,24 @@ test("upstream authorization failure is normalized and not cached", async () => 
     const body = await response.json();
     assert.equal(body.error, "metadata_upstream_error");
     assert.equal(JSON.stringify(body).includes("private token"), false);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("details rejects non-adult or animation entries", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ id: 456, adult: false, genres: [{ id: 18 }] });
+  try {
+    const response = await worker.fetch(request("/v1/movie/456"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error, "movie_not_in_adult_catalog");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("details rejects animation entries even when adult flag is true", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ id: 457, adult: true, genres: [{ id: 16 }] });
+  try {
+    const response = await worker.fetch(request("/v1/movie/457"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 404);
   } finally { globalThis.fetch = originalFetch; }
 });
