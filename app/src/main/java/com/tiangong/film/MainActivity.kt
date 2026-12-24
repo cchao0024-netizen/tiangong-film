@@ -35,6 +35,8 @@ class MainActivity : Activity() {
  private var activeMediaPlayer:android.media.MediaPlayer?=null
  private lateinit var speedButton:Button
  private lateinit var info: TextView
+ private lateinit var retryButton: Button
+ private var lastPlaybackTitle="视频"
  private lateinit var results: LinearLayout
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
@@ -111,6 +113,8 @@ class MainActivity : Activity() {
   col.addView(btn("继续上次播放"){resumeLastPlayback()})
   col.addView(btn("播放历史"){showHistory()})
   info=text("",13f)
+  retryButton=btn("重新尝试播放"){val raw=activePlaybackUri;if(raw.isBlank()){toast("没有可重试的播放地址");return@btn};startPlayback(Uri.parse(raw),lastPlaybackTitle)}.apply{visibility=View.GONE}
+  col.addView(retryButton)
   scroll=ScrollView(this).apply{addView(col)};mainScroll=scroll;setContentView(scroll)
 
  }
@@ -583,12 +587,17 @@ class MainActivity : Activity() {
   startPlayback(u)
  }
  private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频"){
+  if(u.scheme!="https" && u.scheme!="content"){toast("播放地址必须是有效的 HTTPS 或本地授权文件");return}
+  if(u.scheme=="https" && u.host.isNullOrBlank()){toast("播放地址域名无效");return}
   val raw=u.toString()
+  lastPlaybackTitle=title
+  if(::retryButton.isInitialized)retryButton.visibility=View.GONE
   val oldHistory=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   var resume=0
   for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")==raw){resume=item.optInt("position_ms",0);break}}
   activePlaybackUri=raw;pendingResumeMs=resume.coerceAtLeast(0)
   player.setOnPreparedListener{media->
+   if(::retryButton.isInitialized)retryButton.visibility=View.GONE
    media.isLooping=false;player.keepScreenOn=true;applyPlaybackSpeed(media)
    val duration=media.duration
    if(pendingResumeMs>5000 && duration>0 && pendingResumeMs<duration-5000){player.seekTo(pendingResumeMs);info.text="已恢复上次进度：${pendingResumeMs/60000} 分钟"}else{info.text="正在播放：${title}"}
@@ -606,7 +615,9 @@ class MainActivity : Activity() {
     android.media.MediaPlayer.MEDIA_ERROR_UNSUPPORTED->"设备不支持该视频编码格式"
     else->"视频源不可用或格式不受支持"
    }
-   info.text="播放失败：$reason（错误 $what/$extra）";true
+   info.text="播放失败：$reason（错误 $what/$extra）"
+   if(::retryButton.isInitialized)retryButton.visibility=View.VISIBLE
+   true
   }
   prefs.edit().putString("last_uri",raw).apply()
   val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
