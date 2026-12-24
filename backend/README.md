@@ -43,3 +43,15 @@
 部署成功后，Cloudflare 会显示 Worker URL，例如 `https://tiangong-film-metadata.<你的账号子域>.workers.dev`。把这个完整 URL 保存为 GitHub Actions Secret：`METADATA_BASE_URL`，再运行 Android build 工作流，APK 才会将搜索请求发往自己的后台。
 
 如果尚未设置 `METADATA_BASE_URL`，APK 仍可播放本地视频和导入的授权播放列表，但在线资料搜索会显示“在线资料服务尚未部署”。
+## 部署成功后的自动验证与客户端接通
+
+更新后的部署工作流会在部署完成后：
+
+1. 从 Wrangler 部署输出中提取 `https://....workers.dev` 地址。
+2. 将 `TMDB_READ_TOKEN` 写入 Worker Secret。
+3. 请求 Worker 的 `/health`，要求同时返回 `ok: true` 和 `credentialConfigured: true`。
+4. 将 `METADATA_BASE_URL` 地址写入该次 GitHub Actions 运行的 Summary。
+
+复制 Summary 中的 `METADATA_BASE_URL` 完整地址，进入仓库 Settings → Secrets and variables → Actions → New repository secret，名称填写 `METADATA_BASE_URL`，值填写该地址。然后重新运行 Android 工作流。Android 工作流会在打包前再次请求 `/health`；只有服务真实可用且密钥已配置，才会把交付包标记为在线资料服务已接通。
+
+如果 GitHub Actions 尚未配置 `CF_API_TOKEN`、`CF_ACCOUNT_ID`、`TMDB_READ_TOKEN`，部署任务会在凭据检查步骤停止，不会生成虚假的线上服务地址。
