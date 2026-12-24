@@ -159,13 +159,41 @@ test("search responses are cached at the edge and preserve upstream total_result
     ] });
   };
   try {
-    const first = await worker.fetch(request("/v1/search/movie?q=cache-test"), { TMDB_READ_TOKEN: "test-token" });
-    const second = await worker.fetch(request("/v1/search/movie?q=cache-test"), { TMDB_READ_TOKEN: "test-token" });
+    const first = await worker.fetch(request("/v1/search/movie?q=Cache%20Test"), { TMDB_READ_TOKEN: "test-token" });
+    const second = await worker.fetch(request("/v1/search/movie?q=%20cache%20test%20"), { TMDB_READ_TOKEN: "test-token" });
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.equal(upstreamCalls, 1);
     assert.equal(first.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
     assert.equal((await second.json()).total_results, 321);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
+test("movie detail responses are cached at the edge", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const store = new Map();
+  let upstreamCalls = 0;
+  globalThis.caches = { default: {
+    async match(key) { const value = store.get(key.url); return value ? value.clone() : undefined; },
+    async put(key, value) { store.set(key.url, value.clone()); }
+  }};
+  globalThis.fetch = async () => {
+    upstreamCalls++;
+    return Response.json({ id: 123, adult: true, genres: [{ id: 18 }], release_dates: { results: [] } });
+  };
+  try {
+    const first = await worker.fetch(request("/v1/movie/123"), { TMDB_READ_TOKEN: "test-token" });
+    const second = await worker.fetch(request("/v1/movie/123"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(upstreamCalls, 1);
+    assert.equal(second.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+    assert.equal((await second.json()).id, 123);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) delete globalThis.caches;
