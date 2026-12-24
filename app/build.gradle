@@ -13,8 +13,8 @@ android {
         applicationId 'com.tiangong.film'
         minSdk 23
         targetSdk 35
-        versionCode 62
-        versionName '1.6.9'
+        versionCode 63
+        versionName '1.7.0'
         def quote = String.valueOf((char)34)
         buildConfigField 'String', 'METADATA_BASE_URL', quote + escapedMetadataBaseUrl + quote
     }
