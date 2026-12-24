@@ -43,7 +43,7 @@ export default {
       target.search = new URLSearchParams({ query, include_adult: "true", language: "zh-CN", page: String(page) });
       let upstream;
       try {
-        upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+        upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
       } catch {
         return json({ error: "metadata_upstream_unavailable" }, 502, { "cache-control": "no-store" });
       }
@@ -62,7 +62,7 @@ export default {
       target.search = new URLSearchParams({ language: "zh-CN", append_to_response: "release_dates" });
       let upstream;
       try {
-        upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" } });
+        upstream = await fetch(target, { headers: { Authorization: `Bearer ${env.TMDB_READ_TOKEN}`, Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
       } catch {
         return json({ error: "metadata_upstream_unavailable" }, 502, { "cache-control": "no-store" });
       }
