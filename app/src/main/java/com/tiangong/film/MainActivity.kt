@@ -259,7 +259,15 @@ class MainActivity : Activity() {
    val uri=runCatching{Uri.parse(item.optString("uri"))}.getOrNull()
    if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank()){startPlayback(uri,title);return true}
   }
-  if(matches.size>1){toast("播放列表中有多个同名资源，请从播放列表中选择");showPlaylist();return true}
+  if(matches.size>1){
+   val labels=matches.mapIndexed{index,item->(index+1).toString()+". "+item.optString("title","视频")+"  ·  "+Uri.parse(item.optString("uri")).host}.toTypedArray()
+   AlertDialog.Builder(this).setTitle("选择播放资源").setItems(labels){_,which->
+    val selected=matches[which]
+    val uri=runCatching{Uri.parse(selected.optString("uri"))}.getOrNull()
+    if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank())startPlayback(uri,title) else toast("播放地址无效，请重新导入播放列表")
+   }.setNegativeButton("取消",null).show()
+   return true
+  }
   return false
  }
  private fun showCatalogDetails(item:JSONObject){
