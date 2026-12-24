@@ -26,11 +26,19 @@ jobs:
           test -n "$CF_API_TOKEN" || (echo "Missing CF_API_TOKEN repository secret" && exit 1)
           test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID repository secret" && exit 1)
           test -n "$TMDB_READ_TOKEN" || (echo "Missing TMDB_READ_TOKEN repository secret" && exit 1)
-      - name: Deploy Worker and set upstream secret
+      - name: Deploy Worker, set secret, and verify health
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
         run: |
-          npx wrangler deploy backend/cloudflare-worker.js --name tiangong-film-metadata --compatibility-date 2026-12-24
+          set -euo pipefail
+          DEPLOY_OUTPUT="$(npx wrangler deploy backend/cloudflare-worker.js --name tiangong-film-metadata --compatibility-date 2026-12-24 2>&1)"
+          printf '%s\n' "$DEPLOY_OUTPUT"
+          WORKER_URL="$(printf '%s\n' "$DEPLOY_OUTPUT" | grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' | head -n 1 || true)"
+          test -n "$WORKER_URL" || (echo 'Could not extract workers.dev URL from deploy output' && exit 1)
           printf '%s' "$TMDB_READ_TOKEN" | npx wrangler secret put TMDB_READ_TOKEN --name tiangong-film-metadata
+          HEALTH="$(curl --fail --silent --show-error --max-time 20 "$WORKER_URL/health")"
+          echo "$HEALTH" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("credentialConfigured") is True, "Worker health/secret verification failed"'
+          echo "METADATA_BASE_URL=$WORKER_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Worker deployed and /health verified successfully.' >> "$GITHUB_STEP_SUMMARY"
