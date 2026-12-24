@@ -131,3 +131,14 @@ test("details rejects animation entries even when adult flag is true", async () 
     assert.equal(response.status, 404);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("search rejects malformed results payload instead of returning empty list", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ page: 1, results: {} });
+  try {
+    const response = await worker.fetch(request("/v1/search/movie?q=test"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal((await response.json()).error, "invalid_upstream_response");
+  } finally { globalThis.fetch = originalFetch; }
+});
