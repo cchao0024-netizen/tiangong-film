@@ -34,7 +34,7 @@
 
 仓库新增手动工作流 `.github/workflows/deploy-metadata-worker.yml`。在 GitHub 仓库 Settings → Secrets and variables → Actions 添加：
 
-- `CF_API_TOKEN`：具有 Workers Scripts 编辑权限的 Cloudflare API Token。
+- `CF_API_TOKEN`：具有 Workers Scripts 编辑权限，以及读取 Workers 子域名所需读取权限的 Cloudflare API Token。
 - `CF_ACCOUNT_ID`：Cloudflare Account ID。
 - `TMDB_READ_TOKEN`：TMDB API Read Access Token。
 
@@ -45,9 +45,9 @@
 如果尚未设置 `METADATA_BASE_URL`，APK 仍可播放本地视频和导入的授权播放列表，但在线资料搜索会显示“在线资料服务尚未部署”。
 ## 部署成功后的自动验证与客户端接通
 
-更新后的部署工作流会在部署完成后：
+更新后的部署工作流会在部署前通过 Cloudflare API 读取账户的 `workers.dev` 子域名，并自动拼出 Worker 地址；部署完成后：
 
-1. 从 Wrangler 部署输出中提取 `https://....workers.dev` 地址。
+1. 使用账户子域名自动生成 `https://tiangong-film-metadata.<subdomain>.workers.dev` 地址。
 2. 将 `TMDB_READ_TOKEN` 写入 Worker Secret。
 3. 请求 Worker 的 `/health`，要求同时返回 `ok: true` 和 `credentialConfigured: true`。
 4. 将 `METADATA_BASE_URL` 地址写入该次 GitHub Actions 运行的 Summary。
