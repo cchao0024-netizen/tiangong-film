@@ -88,3 +88,5 @@ test("upstream rate limit is surfaced as 429 and not cached", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("detail upstream network failure returns controlled 502", async () => { const originalFetch=globalThis.fetch; globalThis.fetch=async()=>{ throw new Error("private network detail"); }; try { const response=await worker.fetch(request("/v1/movie/123"),{TMDB_READ_TOKEN:"test-token"}); assert.equal(response.status,502); assert.equal((await response.json()).error,"metadata_upstream_unavailable"); } finally { globalThis.fetch=originalFetch; } });
