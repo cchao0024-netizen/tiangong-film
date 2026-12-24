@@ -38,6 +38,7 @@ class MainActivity : Activity() {
  private lateinit var retryButton: Button
  private var lastPlaybackTitle="视频"
  private lateinit var results: LinearLayout
+ private var playlistFilter="all"
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
  private var fullscreenControls:View?=null
@@ -683,22 +684,24 @@ class MainActivity : Activity() {
    }catch(e:Exception){runOnUiThread{toast(e.message ?: "播放列表导入失败")}}
   }
  }
- private fun checkPlaylistLinks(){
+ private fun checkPlaylistLinks(startIndex:Int=0){
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   if(entries.length()==0){toast("播放列表为空");return}
-  val limit=minOf(entries.length(),50)
-  toast("开始检测前 $limit 条地址，请稍候")
+  val start=startIndex.coerceIn(0,entries.length())
+  if(start>=entries.length()){toast("全部地址均已检测；如需复查，请重新导入列表");return}
+  val end=minOf(start+50,entries.length())
+  toast("开始检测第 ${start+1} 至 $end 条地址")
   thread {
    var responsive=0;var confirmedMissing=0;var uncertain=0;var skipped=0
    val checked=JSONArray()
    for(i in 0 until entries.length()){
     val item=entries.optJSONObject(i)?.let{JSONObject(it.toString())} ?: continue
-    if(i>=limit){checked.put(item);continue}
+    if(i<start || i>=end){checked.put(item);continue}
     val raw=item.optString("uri")
     var status="uncertain";var detail="暂无法判定"
     try{
      val uri=Uri.parse(raw)
-     if(uri.scheme!="https" || uri.host.isNullOrBlank()){status="skipped";detail="非 HTTPS 地址"}; 
+     if(uri.scheme!="https" || uri.host.isNullOrBlank()){status="skipped";detail="非 HTTPS 地址"}
      if(status!="skipped"){
       val conn=(URL(raw).openConnection() as HttpURLConnection).apply{instanceFollowRedirects=true;connectTimeout=5000;readTimeout=5000;requestMethod="GET";setRequestProperty("Range","bytes=0-0");setRequestProperty("User-Agent","TianGongFilm/1.7")}
       val code=conn.responseCode
@@ -719,7 +722,7 @@ class MainActivity : Activity() {
    }
    runOnUiThread{
     prefs.edit().putString("playlist_json",checked.toString()).apply()
-    toast("检测完成：响应 $responsive 条，确认失效 $confirmedMissing 条，无法判定 $uncertain 条，跳过 $skipped 条"+if(entries.length()>limit) "；另有 ${entries.length()-limit} 条未检测" else "")
+    toast("本批完成：响应 $responsive 条，确认失效 $confirmedMissing 条，无法判定 $uncertain 条，跳过 $skipped 条")
     showPlaylist()
    }
   }
@@ -735,15 +738,31 @@ class MainActivity : Activity() {
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   if(entries.length()==0){results.addView(text("暂无已导入的播放列表"));return}
-  results.addView(text("已导入 "+entries.length()+" 条播放地址",13f))
-  results.addView(btn("检测全部播放地址"){checkPlaylistLinks()})
+  val responsiveCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="responsive"}
+  val missingCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="missing"}
+  val uncertainCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="uncertain"}
+  val uncheckedCount=(0 until entries.length()).count{(entries.optJSONObject(it)?.optLong("check_time",0L) ?: 0L)==0L}
+  results.addView(text("已导入 ${entries.length()} 条 · 可响应 $responsiveCount · 确认失效 $missingCount · 未判定 $uncertainCount · 未检测 $uncheckedCount",13f))
+  results.addView(btn("检测下一批（最多 50 条）"){
+   val next=(0 until entries.length()).firstOrNull{(entries.optJSONObject(it)?.optLong("check_time",0L) ?: 0L)==0L} ?: entries.length()
+   checkPlaylistLinks(next)
+  })
+  results.addView(btn("从头重新检测（最多 50 条）"){checkPlaylistLinks(0)})
+  val filters=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  val filterOptions=listOf("all" to "全部","responsive" to "可响应","missing" to "失效","uncertain" to "未判定","unchecked" to "未检测")
+  filterOptions.forEach{(key,label)->filters.addView(btn(label){playlistFilter=key;showPlaylist()},LinearLayout.LayoutParams(0,dp(44),1f))}
+  results.addView(filters)
+  if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
   val confirmedMissing=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="missing"}
   if(confirmedMissing>0)results.addView(btn("清理确认失效地址（$confirmedMissing）"){removeConfirmedMissingPlaylistItems()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   for(i in 0 until entries.length()){
    val item=entries.optJSONObject(i) ?: continue
    val title=item.optString("title","视频");val raw=item.optString("uri")
-   val checkLabel=when(item.optString("check_status")){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 未检测";else->""}
+   val status=item.optString("check_status","unchecked")
+   val matchesFilter=when(playlistFilter){"all"->true;"unchecked"->item.optLong("check_time",0L)==0L;else->status==playlistFilter}
+   if(!matchesFilter)continue
+   val checkLabel=when(status){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 跳过";else->" · 未检测"}
    results.addView(btn("▶  "+title+checkLabel){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
   }
  }
