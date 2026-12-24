@@ -24,6 +24,17 @@ function json(data, status = 200, headers = {}) {
   });
 }
 
+async function readEdgeCache(key) {
+  try { return await caches.default.match(key); } catch { return undefined; }
+}
+
+async function writeEdgeCache(key, response) {
+  if (response.ok) {
+    try { await caches.default.put(key, response.clone()); } catch { /* Cache API may be unavailable in local tests. */ }
+  }
+  return response;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -39,6 +50,9 @@ export default {
       const query = (url.searchParams.get("q") || "").trim();
       const page = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1));
       if (query.length < 1 || query.length > 120) return json({ error: "invalid_query", message: "q must be 1-120 characters" }, 400);
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cached = await readEdgeCache(cacheKey);
+      if (cached) return cached;
       const target = new URL("https://api.themoviedb.org/3/search/movie");
       target.search = new URLSearchParams({ query, include_adult: "true", language: "zh-CN", page: String(page) });
       let upstream;
@@ -55,10 +69,13 @@ export default {
       const results = payload.results.filter(item =>
         item && item.adult === true && Array.isArray(item.genre_ids) && !item.genre_ids.includes(16)
       );
-      return json({ page: payload.page || page, total_pages: payload.total_pages || 1, total_results: results.length, results });
+      return writeEdgeCache(cacheKey, json({ page: payload.page || page, total_pages: payload.total_pages || 1, total_results: payload.total_results ?? results.length, results }, 200, { "cache-control": "public, max-age=300, s-maxage=300" }));
     }
     const match = url.pathname.match(/^\/v1\/movie\/(\d+)$/);
     if (match) {
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cached = await readEdgeCache(cacheKey);
+      if (cached) return cached;
       const target = new URL(`https://api.themoviedb.org/3/movie/${match[1]}`);
       target.search = new URLSearchParams({ language: "zh-CN", append_to_response: "release_dates" });
       let upstream;
@@ -74,7 +91,7 @@ export default {
       if (!movie || movie.adult !== true || (movie.genres || []).some(genre => genre && genre.id === 16)) {
         return json({ error: "movie_not_in_adult_catalog" }, 404, { "cache-control": "no-store" });
       }
-      return json(movie);
+      return writeEdgeCache(cacheKey, json(movie, 200, { "cache-control": "public, max-age=300, s-maxage=300" }));
     }
     return json({ error: "not_found" }, 404);
   }
