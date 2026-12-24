@@ -84,8 +84,10 @@ class MainActivity : Activity() {
   yearFilter=EditText(this).apply{hint="年份筛选（例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1}
   languageFilter=EditText(this).apply{hint="语言代码（en / ja / ko / zh）";maxLines=1}
   countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB）";maxLines=1}
-  col.addView(btn("筛选条件"){showCatalogFilters()})
-  col.addView(btn("排序方式：热度优先"){showCatalogSortOptions()})
+  val catalogActions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  catalogActions.addView(btn("筛选条件"){showCatalogFilters()},LinearLayout.LayoutParams(0,dp(48),1f))
+  catalogActions.addView(btn("排序：热度"){showCatalogSortOptions()},LinearLayout.LayoutParams(0,dp(48),1f))
+  col.addView(catalogActions)
   col.addView(btn("搜索影视资料"){hideKeyboard();searchPublicFilms()})
   col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
@@ -150,7 +152,7 @@ class MainActivity : Activity() {
    .setNegativeButton("取消",null)
    .setNeutralButton("清除"){_,_->
     yearFilter.setText("");languageFilter.setText("");countryFilter.setText("")
-    if(tmdbQuery.isNotBlank()){tmdbYear="";tmdbLanguage="";tmdbCountry="";tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(false)}
+    if(tmdbQuery.isNotBlank()){tmdbYear="";tmdbLanguage="";tmdbCountry="";tmdbLoading=false;tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(false)}
     toast("筛选条件已清除")
    }
    .setPositiveButton("应用"){_,_->
