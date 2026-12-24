@@ -47,10 +47,14 @@ export default {
     }
     if (!env.TMDB_READ_TOKEN) return json({ error: "metadata_service_not_configured" }, 503);
     if (url.pathname === "/v1/search/movie") {
-      const query = (url.searchParams.get("q") || "").trim();
+      const query = (url.searchParams.get("q") || "").trim().replace(/\s+/g, " ");
+      const normalizedQuery = query.toLowerCase();
       const page = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1));
       if (query.length < 1 || query.length > 120) return json({ error: "invalid_query", message: "q must be 1-120 characters" }, 400);
-      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cacheUrl = new URL(url.origin + url.pathname);
+      cacheUrl.searchParams.set("q", normalizedQuery);
+      cacheUrl.searchParams.set("page", String(page));
+      const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
       const cached = await readEdgeCache(cacheKey);
       if (cached) return cached;
       const target = new URL("https://api.themoviedb.org/3/search/movie");
