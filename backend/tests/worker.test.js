@@ -142,3 +142,33 @@ test("search rejects malformed results payload instead of returning empty list",
     assert.equal((await response.json()).error, "invalid_upstream_response");
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("search responses are cached at the edge and preserve upstream total_results", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const store = new Map();
+  let upstreamCalls = 0;
+  globalThis.caches = { default: {
+    async match(key) { const value = store.get(key.url); return value ? value.clone() : undefined; },
+    async put(key, value) { store.set(key.url, value.clone()); }
+  }};
+  globalThis.fetch = async () => {
+    upstreamCalls++;
+    return Response.json({ page: 1, total_pages: 9, total_results: 321, results: [
+      { id: 9, adult: true, genre_ids: [18] }
+    ] });
+  };
+  try {
+    const first = await worker.fetch(request("/v1/search/movie?q=cache-test"), { TMDB_READ_TOKEN: "test-token" });
+    const second = await worker.fetch(request("/v1/search/movie?q=cache-test"), { TMDB_READ_TOKEN: "test-token" });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(upstreamCalls, 1);
+    assert.equal(first.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+    assert.equal((await second.json()).total_results, 321);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
