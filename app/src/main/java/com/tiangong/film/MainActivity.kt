@@ -689,23 +689,47 @@ class MainActivity : Activity() {
   val limit=minOf(entries.length(),50)
   toast("开始检测前 $limit 条地址，请稍候")
   thread {
-   var online=0;var failed=0;var skipped=0
-   for(i in 0 until limit){
-    val item=entries.optJSONObject(i) ?: continue
+   var responsive=0;var confirmedMissing=0;var uncertain=0;var skipped=0
+   val checked=JSONArray()
+   for(i in 0 until entries.length()){
+    val item=entries.optJSONObject(i)?.let{JSONObject(it.toString())} ?: continue
+    if(i>=limit){checked.put(item);continue}
     val raw=item.optString("uri")
+    var status="uncertain";var detail="暂无法判定"
     try{
      val uri=Uri.parse(raw)
-     if(uri.scheme!="https" || uri.host.isNullOrBlank()){skipped++;continue}
-     val conn=(URL(raw).openConnection() as HttpURLConnection).apply{instanceFollowRedirects=true;connectTimeout=5000;readTimeout=5000;requestMethod="GET";setRequestProperty("Range","bytes=0-0");setRequestProperty("User-Agent","TianGongFilm/1.7")}
-     val code=conn.responseCode
-     val finalUrl=runCatching{conn.url}.getOrNull()
-     val valid=code in 200..399 && finalUrl?.protocol=="https"
-     runCatching{conn.inputStream?.close()};conn.disconnect()
-     if(valid)online++ else failed++
-    }catch(_:Exception){failed++}
+     if(uri.scheme!="https" || uri.host.isNullOrBlank()){status="skipped";detail="非 HTTPS 地址"}; 
+     if(status!="skipped"){
+      val conn=(URL(raw).openConnection() as HttpURLConnection).apply{instanceFollowRedirects=true;connectTimeout=5000;readTimeout=5000;requestMethod="GET";setRequestProperty("Range","bytes=0-0");setRequestProperty("User-Agent","TianGongFilm/1.7")}
+      val code=conn.responseCode
+      val finalUrl=runCatching{conn.url}.getOrNull()
+      when{
+       finalUrl?.protocol!="https"->{status="uncertain";detail="重定向到非 HTTPS 地址"}
+       code in 200..299->{status="responsive";detail="服务器响应正常（HTTP $code）"}
+       code==404 || code==410->{status="missing";detail="资源不存在（HTTP $code）"}
+       code==401 || code==403 || code==429->{status="uncertain";detail="服务器限制探测（HTTP $code）"}
+       else->{status="uncertain";detail="服务器暂不可判定（HTTP $code）"}
+      }
+      runCatching{conn.inputStream?.close()};runCatching{conn.errorStream?.close()};conn.disconnect()
+     }
+    }catch(e:Exception){status="uncertain";detail="网络错误或服务器拒绝探测"}
+    item.put("check_status",status).put("check_detail",detail).put("check_time",System.currentTimeMillis())
+    when(status){"responsive"->responsive++;"missing"->confirmedMissing++;"skipped"->skipped++;else->uncertain++}
+    checked.put(item)
    }
-   runOnUiThread{toast("地址检测完成：可响应 $online 条，失败 $failed 条，跳过 $skipped 条"+if(entries.length()>limit) "；其余 ${entries.length()-limit} 条未检测" else "");showPlaylist()}
+   runOnUiThread{
+    prefs.edit().putString("playlist_json",checked.toString()).apply()
+    toast("检测完成：响应 $responsive 条，确认失效 $confirmedMissing 条，无法判定 $uncertain 条，跳过 $skipped 条"+if(entries.length()>limit) "；另有 ${entries.length()-limit} 条未检测" else "")
+    showPlaylist()
+   }
   }
+ }
+ private fun removeConfirmedMissingPlaylistItems(){
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val kept=JSONArray();var removed=0
+  for(i in 0 until entries.length()){val item=entries.optJSONObject(i) ?: continue;if(item.optString("check_status")=="missing")removed++ else kept.put(item)}
+  if(removed==0){toast("没有确认失效的地址");return}
+  AlertDialog.Builder(this).setMessage("将清理 $removed 条服务器明确返回 404/410 的地址。其他无法判定的地址会保留。确定继续？").setNegativeButton("取消",null).setPositiveButton("清理"){_,_->prefs.edit().putString("playlist_json",kept.toString()).apply();showPlaylist();toast("已清理 $removed 条确认失效地址")}.show()
  }
  private fun showPlaylist(){
   results.removeAllViews()
@@ -713,11 +737,14 @@ class MainActivity : Activity() {
   if(entries.length()==0){results.addView(text("暂无已导入的播放列表"));return}
   results.addView(text("已导入 "+entries.length()+" 条播放地址",13f))
   results.addView(btn("检测全部播放地址"){checkPlaylistLinks()})
+  val confirmedMissing=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="missing"}
+  if(confirmedMissing>0)results.addView(btn("清理确认失效地址（$confirmedMissing）"){removeConfirmedMissingPlaylistItems()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   for(i in 0 until entries.length()){
    val item=entries.optJSONObject(i) ?: continue
    val title=item.optString("title","视频");val raw=item.optString("uri")
-   results.addView(btn("▶  "+title){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
+   val checkLabel=when(item.optString("check_status")){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 未检测";else->""}
+   results.addView(btn("▶  "+title+checkLabel){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
   }
  }
  private fun resumeLastPlayback(){
