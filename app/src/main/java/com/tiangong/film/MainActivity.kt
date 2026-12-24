@@ -248,27 +248,54 @@ class MainActivity : Activity() {
    search.setText(values[which]);search.setSelection(search.text.length);searchPublicFilms()
   }.setNegativeButton("关闭",null).setNeutralButton("清空"){_,_->prefs.edit().remove("search_terms").apply()}.show()
  }
- private fun normalizeCatalogTitle(value:String):String=value.trim().lowercase().filter{it.isLetterOrDigit()}
+ private fun normalizeCatalogTitle(value:String):String{
+  val cleaned=value.lowercase()
+   .replace(Regex("\\.(m3u8|mp4|mkv|avi|mov)$",RegexOption.IGNORE_CASE),"")
+   .replace(Regex("(?i)(1080p|720p|2160p|4k|web[- ]?dl|blu[- ]?ray|x264|x265|h264|h265|中字|中文字幕|高清|超清|完整版|未删减)"),"")
+  return cleaned.filter{it.isLetterOrDigit()}
+ }
+ private fun playlistTitleScore(catalogTitle:String,playlistTitle:String):Int{
+  val a=normalizeCatalogTitle(catalogTitle);val b=normalizeCatalogTitle(playlistTitle)
+  if(a.isBlank()||b.isBlank())return 0
+  if(a==b)return 100
+  val shorter=minOf(a.length,b.length);val longer=maxOf(a.length,b.length)
+  if(shorter>=5 && (a.contains(b)||b.contains(a)))return 90+(shorter*10/longer)
+  if(shorter<6 || longer>shorter*1.18)return 0
+  val previous=IntArray(b.length+1){it}
+  for(i in 1..a.length){
+   val current=IntArray(b.length+1);current[0]=i
+   for(j in 1..b.length){
+    val cost=if(a[i-1]==b[j-1])0 else 1
+    current[j]=minOf(current[j-1]+1,previous[j]+1,previous[j-1]+cost)
+   }
+   for(j in previous.indices)previous[j]=current[j]
+  }
+  val distance=previous[b.length]
+  return if(1.0-distance.toDouble()/longer>=0.88) 80+(10-distance) else 0
+ }
  private fun tryPlayMatchingPlaylistItem(title:String):Boolean{
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
-  val key=normalizeCatalogTitle(title)
-  if(key.isBlank())return false
-  val matches=(0 until entries.length()).mapNotNull{entries.optJSONObject(it)}.filter{normalizeCatalogTitle(it.optString("title"))==key}
+  val ranked=(0 until entries.length()).mapNotNull{index->
+   val item=entries.optJSONObject(index) ?: return@mapNotNull null
+   val score=playlistTitleScore(title,item.optString("title"))
+   if(score>0) Pair(item,score) else null
+  }.sortedByDescending{it.second}
+  if(ranked.isEmpty())return false
+  val best=ranked.first().second
+  val matches=ranked.filter{it.second==best}.map{it.first}
   if(matches.size==1){
    val item=matches[0]
    val uri=runCatching{Uri.parse(item.optString("uri"))}.getOrNull()
    if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank()){startPlayback(uri,title);return true}
+   toast("播放地址无效，请重新导入播放列表");return true
   }
-  if(matches.size>1){
-   val labels=matches.mapIndexed{index,item->(index+1).toString()+". "+item.optString("title","视频")+"  ·  "+Uri.parse(item.optString("uri")).host}.toTypedArray()
-   AlertDialog.Builder(this).setTitle("选择播放资源").setItems(labels){_,which->
-    val selected=matches[which]
-    val uri=runCatching{Uri.parse(selected.optString("uri"))}.getOrNull()
-    if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank())startPlayback(uri,title) else toast("播放地址无效，请重新导入播放列表")
-   }.setNegativeButton("取消",null).show()
-   return true
-  }
-  return false
+  val labels=matches.mapIndexed{index,item->(index+1).toString()+". "+item.optString("title","视频")+"  ·  "+(runCatching{Uri.parse(item.optString("uri")).host}.getOrNull() ?: "未知来源")}.toTypedArray()
+  AlertDialog.Builder(this).setTitle("选择匹配的播放资源").setItems(labels){_,which->
+   val selected=matches[which]
+   val uri=runCatching{Uri.parse(selected.optString("uri"))}.getOrNull()
+   if(uri!=null && uri.scheme=="https" && !uri.host.isNullOrBlank())startPlayback(uri,title) else toast("播放地址无效，请重新导入播放列表")
+  }.setNegativeButton("取消",null).show()
+  return true
  }
  private fun showCatalogDetails(item:JSONObject){
   val id=item.optString("id")
