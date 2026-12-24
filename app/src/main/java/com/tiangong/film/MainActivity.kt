@@ -40,6 +40,9 @@ class MainActivity : Activity() {
  private lateinit var results: LinearLayout
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
+ private var fullscreenControls:View?=null
+ private val fullscreenControlsHide=object:Runnable{override fun run(){if(fullscreen && ::player.isInitialized && player.isPlaying)fullscreenControls?.visibility=View.GONE}}
+ private fun scheduleFullscreenControlsHide(){playbackHandler.removeCallbacks(fullscreenControlsHide);if(fullscreen && ::player.isInitialized && player.isPlaying)playbackHandler.postDelayed(fullscreenControlsHide,4000)}
  private val playbackHandler=Handler(Looper.getMainLooper())
  private var activePlaybackUri=""
  private var pendingResumeMs=0
@@ -562,18 +565,31 @@ class MainActivity : Activity() {
     orientation=LinearLayout.HORIZONTAL
     setPadding(dp(8),dp(4),dp(8),dp(4))
     setBackgroundColor(Color.argb(150,0,0,0))
-    addView(btn("⏪ 15秒"){seekBy(-15000)},LinearLayout.LayoutParams(0,dp(48),1f))
-    addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start()},LinearLayout.LayoutParams(0,dp(48),1f))
-    addView(btn("⏩ 15秒"){seekBy(15000)},LinearLayout.LayoutParams(0,dp(48),1f))
+    addView(btn("⏪ 15秒"){seekBy(-15000);scheduleFullscreenControlsHide()},LinearLayout.LayoutParams(0,dp(48),1f))
+    addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start();if(player.isPlaying)scheduleFullscreenControlsHide() else {playbackHandler.removeCallbacks(fullscreenControlsHide);visibility=View.VISIBLE}},LinearLayout.LayoutParams(0,dp(48),1f))
+    addView(btn("⏩ 15秒"){seekBy(15000);scheduleFullscreenControlsHide()},LinearLayout.LayoutParams(0,dp(48),1f))
    }
+   fullscreenControls=controls
    frame.addView(controls,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(12),0,dp(12),dp(18))})
+   frame.setOnClickListener{
+    if(controls.visibility==View.VISIBLE){controls.visibility=View.GONE;playbackHandler.removeCallbacks(fullscreenControlsHide)}
+    else{controls.visibility=View.VISIBLE;scheduleFullscreenControlsHide()}
+   }
+   player.setOnClickListener{
+    if(controls.visibility==View.VISIBLE){controls.visibility=View.GONE;playbackHandler.removeCallbacks(fullscreenControlsHide)}
+    else{controls.visibility=View.VISIBLE;scheduleFullscreenControlsHide()}
+   }
    setContentView(frame)
    fullscreen=true
    applyImmersiveFullscreen()
+   scheduleFullscreenControlsHide()
   }else{exitFullscreen()}
  }
  private fun exitFullscreen(){
   if(!fullscreen)return
+  playbackHandler.removeCallbacks(fullscreenControlsHide)
+  fullscreenControls=null
+  player.setOnClickListener(null)
   (player.parent as? ViewGroup)?.removeView(player)
   requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
   player.layoutParams=LinearLayout.LayoutParams(-1,dp(220))
