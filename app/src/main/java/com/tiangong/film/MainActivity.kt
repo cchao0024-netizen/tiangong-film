@@ -683,11 +683,36 @@ class MainActivity : Activity() {
    }catch(e:Exception){runOnUiThread{toast(e.message ?: "播放列表导入失败")}}
   }
  }
+ private fun checkPlaylistLinks(){
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  if(entries.length()==0){toast("播放列表为空");return}
+  val limit=minOf(entries.length(),50)
+  toast("开始检测前 $limit 条地址，请稍候")
+  thread {
+   var online=0;var failed=0;var skipped=0
+   for(i in 0 until limit){
+    val item=entries.optJSONObject(i) ?: continue
+    val raw=item.optString("uri")
+    try{
+     val uri=Uri.parse(raw)
+     if(uri.scheme!="https" || uri.host.isNullOrBlank()){skipped++;continue}
+     val conn=(URL(raw).openConnection() as HttpURLConnection).apply{instanceFollowRedirects=true;connectTimeout=5000;readTimeout=5000;requestMethod="GET";setRequestProperty("Range","bytes=0-0");setRequestProperty("User-Agent","TianGongFilm/1.7")}
+     val code=conn.responseCode
+     val finalUrl=runCatching{conn.url}.getOrNull()
+     val valid=code in 200..399 && finalUrl?.protocol=="https"
+     runCatching{conn.inputStream?.close()};conn.disconnect()
+     if(valid)online++ else failed++
+    }catch(_:Exception){failed++}
+   }
+   runOnUiThread{toast("地址检测完成：可响应 $online 条，失败 $failed 条，跳过 $skipped 条"+if(entries.length()>limit) "；其余 ${entries.length()-limit} 条未检测" else "");showPlaylist()}
+  }
+ }
  private fun showPlaylist(){
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   if(entries.length()==0){results.addView(text("暂无已导入的播放列表"));return}
   results.addView(text("已导入 "+entries.length()+" 条播放地址",13f))
+  results.addView(btn("检测全部播放地址"){checkPlaylistLinks()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   for(i in 0 until entries.length()){
    val item=entries.optJSONObject(i) ?: continue
