@@ -33,10 +33,13 @@ jobs:
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
         run: |
           set -euo pipefail
-          DEPLOY_OUTPUT="$(npx wrangler deploy backend/cloudflare-worker.js --name tiangong-film-metadata --compatibility-date 2026-12-24 2>&1)"
-          printf '%s\n' "$DEPLOY_OUTPUT"
-          WORKER_URL="$(printf '%s\n' "$DEPLOY_OUTPUT" | grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' | head -n 1 || true)"
-          test -n "$WORKER_URL" || (echo 'Could not extract workers.dev URL from deploy output' && exit 1)
+          SUBDOMAIN_JSON="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain")"
+          SUBDOMAIN="$(printf '%s' "$SUBDOMAIN_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success") is True, "Cloudflare subdomain lookup failed"; print(d["result"]["subdomain"])')"
+          test -n "$SUBDOMAIN"
+          WORKER_URL="https://tiangong-film-metadata.$SUBDOMAIN.workers.dev"
+          npx wrangler deploy backend/cloudflare-worker.js --name tiangong-film-metadata --compatibility-date 2026-12-24
           printf '%s' "$TMDB_READ_TOKEN" | npx wrangler secret put TMDB_READ_TOKEN --name tiangong-film-metadata
           HEALTH="$(curl --fail --silent --show-error --max-time 20 "$WORKER_URL/health")"
           echo "$HEALTH" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("credentialConfigured") is True, "Worker health/secret verification failed"'
