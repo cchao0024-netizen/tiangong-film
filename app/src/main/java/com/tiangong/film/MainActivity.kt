@@ -566,7 +566,7 @@ class MainActivity : Activity() {
     setPadding(dp(8),dp(4),dp(8),dp(4))
     setBackgroundColor(Color.argb(150,0,0,0))
     addView(btn("⏪ 15秒"){seekBy(-15000);scheduleFullscreenControlsHide()},LinearLayout.LayoutParams(0,dp(48),1f))
-    addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start();if(player.isPlaying)scheduleFullscreenControlsHide() else {playbackHandler.removeCallbacks(fullscreenControlsHide);visibility=View.VISIBLE}},LinearLayout.LayoutParams(0,dp(48),1f))
+    addView(btn("暂停 / 继续"){if(player.isPlaying)player.pause() else player.start();if(player.isPlaying)scheduleFullscreenControlsHide() else playbackHandler.removeCallbacks(fullscreenControlsHide)},LinearLayout.LayoutParams(0,dp(48),1f))
     addView(btn("⏩ 15秒"){seekBy(15000);scheduleFullscreenControlsHide()},LinearLayout.LayoutParams(0,dp(48),1f))
    }
    fullscreenControls=controls
