@@ -25,6 +25,19 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify metadata gateway before build
+        env:
+          METADATA_BASE_URL: ${{ secrets.METADATA_BASE_URL }}
+        run: |
+          if [ -z "$METADATA_BASE_URL" ]; then
+            echo "METADATA_BASE_URL is not configured; building playback-only mode."
+            echo "ONLINE_METADATA=false" >> "$GITHUB_ENV"
+          else
+            BASE="${METADATA_BASE_URL%/}"
+            HEALTH="$(curl --fail --silent --show-error --max-time 15 "$BASE/health")"
+            echo "$HEALTH" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("credentialConfigured") is True, "metadata gateway health check failed"'
+            echo "ONLINE_METADATA=true" >> "$GITHUB_ENV"
+          fi
       - name: Build APK
         env:
           METADATA_BASE_URL: ${{ secrets.METADATA_BASE_URL }}
@@ -35,8 +48,8 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           sha256sum app/build/outputs/apk/debug/app-debug.apk | tee APK_SHA256.txt
-          if [ -n "$METADATA_BASE_URL" ]; then
-            printf '在线影视资料服务：已配置后台地址。\n' > SERVICE_STATUS.txt
+          if [ "${ONLINE_METADATA:-false}" = "true" ]; then
+            printf '在线影视资料服务：构建前健康检查通过，后台地址和凭据均已验证。\n' > SERVICE_STATUS.txt
           else
             printf '在线影视资料服务：未配置后台地址；本版本仍可使用本地播放和导入的授权播放列表。\n' > SERVICE_STATUS.txt
           fi
