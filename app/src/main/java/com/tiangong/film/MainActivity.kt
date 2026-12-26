@@ -835,17 +835,23 @@ class MainActivity : Activity() {
      val uri=Uri.parse(raw)
      if(uri.scheme!="https" || uri.host.isNullOrBlank()){status="skipped";detail="非 HTTPS 地址"}
      if(status!="skipped"){
-      val conn=(URL(raw).openConnection() as HttpURLConnection).apply{instanceFollowRedirects=true;connectTimeout=5000;readTimeout=5000;requestMethod="GET";setRequestProperty("Range","bytes=0-0");setRequestProperty("User-Agent","TianGongFilm/1.7")}
-      val code=conn.responseCode
-      val finalUrl=runCatching{conn.url}.getOrNull()
-      when{
-       finalUrl?.protocol!="https"->{status="uncertain";detail="重定向到非 HTTPS 地址"}
-       code in 200..299->{status="responsive";detail="服务器响应正常（HTTP $code）"}
-       code==404 || code==410->{status="missing";detail="资源不存在（HTTP $code）"}
-       code==401 || code==403 || code==429->{status="uncertain";detail="服务器限制探测（HTTP $code）"}
-       else->{status="uncertain";detail="服务器暂不可判定（HTTP $code）"}
+      val conn=(URL(raw).openConnection() as HttpURLConnection).apply{instanceFollowRedirects=true;connectTimeout=5000;readTimeout=5000;requestMethod="GET";setRequestProperty("Range","bytes=0-0");setRequestProperty("User-Agent","TianGongFilm/1.9")}
+      try{
+       val code=conn.responseCode
+       val finalUrl=runCatching{conn.url}.getOrNull()
+       when{
+        finalUrl?.protocol!="https"->{status="uncertain";detail="重定向到非 HTTPS 地址"}
+        code in 200..299 || code==206->{status="responsive";detail="服务器响应正常（HTTP $code）"}
+        code==404 || code==410->{status="missing";detail="资源不存在（HTTP $code）"}
+        code==401 || code==403 || code==429->{status="uncertain";detail="服务器限制探测（HTTP $code）"}
+        code==416->{status="uncertain";detail="服务器不支持当前范围探测（HTTP 416）"}
+        else->{status="uncertain";detail="服务器暂不可判定（HTTP $code）"}
+       }
+      }finally{
+       runCatching{conn.inputStream?.close()}
+       runCatching{conn.errorStream?.close()}
+       conn.disconnect()
       }
-      runCatching{conn.inputStream?.close()};runCatching{conn.errorStream?.close()};conn.disconnect()
      }
     }catch(e:Exception){status="uncertain";detail="网络错误或服务器拒绝探测"}
     item.put("check_status",status).put("check_detail",detail).put("check_time",System.currentTimeMillis())
