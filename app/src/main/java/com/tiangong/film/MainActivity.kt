@@ -1008,18 +1008,7 @@ class MainActivity : Activity() {
         val input=EditText(this).apply{hint="输入新列表名称"}
         AlertDialog.Builder(this).setTitle("保存独立播放列表").setView(input)
          .setNegativeButton("取消",null)
-         .setPositiveButton("保存"){_,_->
-          val name=input.text.toString().trim().take(60)
-          if(name.isBlank()){toast("请输入列表名称");return@setPositiveButton}
-          val snapshots=playlistSnapshots()
-          if(snapshots.length()>=100 && !snapshots.has(name)){toast("独立播放列表最多保存 100 个");return@setPositiveButton}
-          if(snapshots.has(name)){toast("该名称已存在，请使用其他名称");return@setPositiveButton}
-          val unique=mergePlaylistEntries(JSONArray(),imported)
-          snapshots.put(name,unique.first)
-          prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
-          toast("已导入为独立列表：$name（${unique.first.length()} 条）")
-          managePlaylistSnapshots()
-         }.show()
+         .setPositiveButton("保存"){_,_->saveImportedPlaylistSnapshot(input.text.toString(),imported)}.show()
        }
       }.setNegativeButton("取消",null).show()
     }
@@ -1124,21 +1113,40 @@ class MainActivity : Activity() {
   val input=EditText(this).apply{hint="例如：动作片、收藏片单"}
   AlertDialog.Builder(this).setTitle("保存为独立播放列表").setView(input)
    .setNegativeButton("取消",null)
-   .setPositiveButton("保存"){_,_->
-    val name=input.text.toString().trim().take(60)
-    if(name.isBlank()){toast("请输入列表名称");return@setPositiveButton}
-    val snapshots=playlistSnapshots()
-    if(!snapshots.has(name) && snapshots.length()>=100){toast("独立播放列表最多保存 100 个");return@setPositiveButton}
-    val save={
+   .setPositiveButton("保存"){_,_->saveCurrentPlaylistSnapshot(input.text.toString(),current)}.show()
+ }
+ private fun saveImportedPlaylistSnapshot(rawName:String,imported:JSONArray){
+  val name=rawName.trim().take(60);val snapshots=playlistSnapshots()
+  when{
+   name.isBlank()->toast("请输入列表名称")
+   snapshots.length()>=100 && !snapshots.has(name)->toast("独立播放列表最多保存 100 个")
+   snapshots.has(name)->toast("该名称已存在，请使用其他名称")
+   else->{
+    val unique=mergePlaylistEntries(JSONArray(),imported)
+    snapshots.put(name,unique.first)
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    toast("已导入为独立列表：$name（${unique.first.length()} 条）")
+    managePlaylistSnapshots()
+   }
+  }
+ }
+ private fun saveCurrentPlaylistSnapshot(rawName:String,current:JSONArray){
+  val name=rawName.trim().take(60);val snapshots=playlistSnapshots()
+  when{
+   name.isBlank()->toast("请输入列表名称")
+   !snapshots.has(name) && snapshots.length()>=100->toast("独立播放列表最多保存 100 个")
+   snapshots.has(name)->AlertDialog.Builder(this).setMessage("已存在同名列表“$name”，是否覆盖？")
+    .setNegativeButton("取消",null).setPositiveButton("覆盖"){_,_->
      snapshots.put(name,JSONArray(current.toString()))
      prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
      toast("已保存独立列表：$name")
-    }
-    if(snapshots.has(name)){
-     AlertDialog.Builder(this).setMessage("已存在同名列表“$name”，是否覆盖？")
-      .setNegativeButton("取消",null).setPositiveButton("覆盖"){_,_->save()}.show()
-    }else save()
-   }.show()
+    }.show()
+   else->{
+    snapshots.put(name,JSONArray(current.toString()))
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    toast("已保存独立列表：$name")
+   }
+  }
  }
  private fun managePlaylistSnapshots(){
   val snapshots=playlistSnapshots()
