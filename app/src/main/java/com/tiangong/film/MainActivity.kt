@@ -38,6 +38,9 @@ class MainActivity : Activity() {
  private lateinit var retryButton: Button
  private var lastPlaybackTitle="视频"
  private lateinit var results: LinearLayout
+ private lateinit var catalogFilterButton: Button
+ private lateinit var catalogSortButton: Button
+ private lateinit var catalogFilterSummary: TextView
  private var playlistFilter="all"
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
@@ -85,9 +88,13 @@ class MainActivity : Activity() {
   languageFilter=EditText(this).apply{hint="语言代码（en / ja / ko / zh）";maxLines=1}
   countryFilter=EditText(this).apply{hint="国家/地区代码（US / JP / KR / GB）";maxLines=1}
   val catalogActions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-  catalogActions.addView(btn("筛选条件"){showCatalogFilters()},LinearLayout.LayoutParams(0,dp(48),1f))
-  catalogActions.addView(btn("排序：热度"){showCatalogSortOptions()},LinearLayout.LayoutParams(0,dp(48),1f))
+  catalogFilterButton=btn("筛选条件"){showCatalogFilters()}
+  catalogSortButton=btn("排序：热度"){showCatalogSortOptions()}
+  catalogActions.addView(catalogFilterButton,LinearLayout.LayoutParams(0,dp(48),1f))
+  catalogActions.addView(catalogSortButton,LinearLayout.LayoutParams(0,dp(48),1f))
   col.addView(catalogActions)
+  catalogFilterSummary=text("未设置筛选条件",12f).apply{setTextColor(Color.GRAY)}
+  col.addView(catalogFilterSummary)
   col.addView(btn("搜索影视资料"){hideKeyboard();searchPublicFilms()})
   col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
@@ -140,6 +147,15 @@ class MainActivity : Activity() {
   }
   tmdbLoading=false;tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
+ private fun refreshCatalogControls(){
+  val active=mutableListOf<String>()
+  yearFilter.text.toString().trim().takeIf{it.isNotBlank()}?.let{active.add("年份 $it")}
+  languageFilter.text.toString().trim().takeIf{it.isNotBlank()}?.let{active.add("语言 ${it.uppercase()}")}
+  countryFilter.text.toString().trim().takeIf{it.isNotBlank()}?.let{active.add("地区 ${it.uppercase()}")}
+  catalogFilterButton.text=if(active.isEmpty())"筛选条件" else "筛选条件（${active.size}）"
+  catalogFilterSummary.text=if(active.isEmpty())"未设置筛选条件" else "已启用："+active.joinToString(" · ")
+  catalogSortButton.text="排序："+arrayOf("热度","评分","最新上映").getOrElse(tmdbSortMode){"热度"}
+ }
  private fun showCatalogFilters(){
   val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(4),dp(8),0)}
   val year=EditText(this).apply{hint="年份（例如 2024）";inputType=InputType.TYPE_CLASS_NUMBER;maxLines=1;setText(yearFilter.text)}
@@ -152,6 +168,7 @@ class MainActivity : Activity() {
    .setNegativeButton("取消",null)
    .setNeutralButton("清除"){_,_->
     yearFilter.setText("");languageFilter.setText("");countryFilter.setText("")
+    refreshCatalogControls()
     if(tmdbQuery.isNotBlank()){tmdbYear="";tmdbLanguage="";tmdbCountry="";tmdbLoading=false;tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(false)}
     toast("筛选条件已清除")
    }
@@ -159,6 +176,7 @@ class MainActivity : Activity() {
     yearFilter.setText(year.text.toString().trim())
     languageFilter.setText(language.text.toString().trim())
     countryFilter.setText(country.text.toString().trim())
+    refreshCatalogControls()
     if(tmdbQuery.isNotBlank())searchPublicFilms()
     else toast("筛选条件已保存，搜索时生效")
    }.create()
@@ -168,6 +186,7 @@ class MainActivity : Activity() {
   val options=arrayOf("热度优先","评分优先","最新上映优先")
   AlertDialog.Builder(this).setTitle("搜索结果排序").setSingleChoiceItems(options,tmdbSortMode){dialog,which->
    tmdbSortMode=which
+   refreshCatalogControls()
    val label=options[which]
    if(::results.isInitialized && tmdbQuery.isNotBlank()){tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(false)}
    toast("排序方式：$label");dialog.dismiss()
