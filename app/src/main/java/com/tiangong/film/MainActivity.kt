@@ -870,6 +870,7 @@ class MainActivity : Activity() {
     .put("favorite_metadata",favoriteMetadata())
     .put("history_json",JSONArray(prefs.getString("history_json","[]") ?: "[]"))
     .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
+    .put("playlist_snapshots",playlistSnapshots())
     .put("search_terms",prefs.getString("search_terms","") ?: "")
     .put("last_uri",prefs.getString("last_uri","") ?: "")
    val canonical=backup.toString()
@@ -912,6 +913,8 @@ class MainActivity : Activity() {
    val favoriteMetadata=backup.optJSONObject("favorite_metadata") ?: JSONObject()
    val history=backup.optJSONArray("history_json") ?: JSONArray()
    val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
+   val playlistSnapshots=backup.optJSONObject("playlist_snapshots") ?: JSONObject()
+   require(playlistSnapshots.length()<=100){"独立播放列表数量超过 100"}
    require(fav.length()<=5000 && history.length()<=1000 && playlist.length()<=10000){"备份记录数量超出限制"}
    for(i in 0 until fav.length())require(fav.optString(i).length<=2048){"收藏记录格式无效"}
    for(i in 0 until history.length())require(history.optJSONObject(i)!=null){"播放历史格式无效"}
@@ -928,6 +931,7 @@ class MainActivity : Activity() {
       .putString("favorite_metadata_json",favoriteMetadata.toString())
       .putString("history_json",history.toString())
       .putString("playlist_json",playlist.toString())
+      .putString("playlist_snapshots_json",playlistSnapshots.toString())
       .putString("search_terms",backup.optString("search_terms",""))
       .putString("last_uri",backup.optString("last_uri",""))
       .apply()
