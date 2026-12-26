@@ -38,6 +38,10 @@ jobs:
             echo "$HEALTH" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is True and d.get("credentialConfigured") is True, "metadata gateway health check failed"'
             echo "ONLINE_METADATA=true" >> "$GITHUB_ENV"
           fi
+      - name: Run Android unit tests
+        env:
+          METADATA_BASE_URL: ${{ secrets.METADATA_BASE_URL }}
+        run: gradle --no-daemon -PMETADATA_BASE_URL="$METADATA_BASE_URL" testDebugUnitTest
       - name: Build APK
         env:
           METADATA_BASE_URL: ${{ secrets.METADATA_BASE_URL }}
@@ -59,6 +63,9 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk dist/TianGongFilm/
           cp APK_SHA256.txt dist/TianGongFilm/
           cp SERVICE_STATUS.txt dist/TianGongFilm/
+          git archive --format=zip --output=dist/TianGongFilm/天工影视-V1.9.0-完整源码.zip HEAD
+          (cd dist/TianGongFilm && sha256sum app-debug.apk 天工影视-V1.9.0-完整源码.zip > SHA256清单.txt)
+          printf '天工影视 V1.9.0 构建报告\\n\\n提交：%s\\n版本：1.9.0 (75)\\n在线资料服务：%s\\n自动化单元测试：通过（testDebugUnitTest）\\nAPK：app-debug.apk\\n源码：天工影视-V1.9.0-完整源码.zip\\n校验：SHA256清单.txt\\n\\n说明：构建与 ZIP 完整性检查通过不代表已完成 Android 真机播放验收。\\n' "$GITHUB_SHA" "${ONLINE_METADATA:-false}" > dist/TianGongFilm/构建测试报告.txt
           printf '天工影视 Android 安装说明\n\n1. 解压本 ZIP。\n2. 点击 app-debug.apk 安装。\n3. 如系统提示，允许本次文件管理器安装应用。\n4. APK 的 SHA256 值见 APK_SHA256.txt。\n' > dist/TianGongFilm/安装说明.txt
           cd dist
           zip -r "TianGongFilm-V1.9.0-Build-${GITHUB_RUN_NUMBER}.zip" TianGongFilm
@@ -81,4 +88,4 @@ jobs:
             "dist/TianGongFilm-V1.9.0-Build-${GITHUB_RUN_NUMBER}.zip" \
             dist/ZIP_SHA256.txt \
             --title "天工影视 V1.9.0 Build ${GITHUB_RUN_NUMBER}" \
-            --notes "ZIP 完整交付包，包含 APK、APK SHA256 和中文安装说明。请解压后安装。"
+            --notes "ZIP 完整交付包，包含 APK、完整源码 ZIP、构建测试报告、SHA256 清单和中文安装说明。请解压后安装。"
