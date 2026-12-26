@@ -76,6 +76,8 @@ class MainActivity : Activity() {
  private val prefs by lazy { getSharedPreferences("film_history", MODE_PRIVATE) }
  private val pickVideo = 4102
  private val pickPlaylist = 4103
+ private val exportBackupRequest = 4104
+ private val importBackupRequest = 4105
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
  private fun text(s:String,size:Float=16f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.DKGRAY);setPadding(4,dp(8),4,dp(8))}
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
@@ -99,6 +101,8 @@ class MainActivity : Activity() {
   col.addView(btn("搜索影视资料"){hideKeyboard();searchPublicFilms()})
   col.addView(btn("搜索历史"){showSearchHistory()})
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
+  col.addView(btn("导出数据备份"){exportUserBackup()})
+  col.addView(btn("导入数据备份"){importUserBackup()})
   
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
@@ -825,7 +829,83 @@ class MainActivity : Activity() {
   super.onDestroy()
  }
  @Deprecated("Deprecated in Android")
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return;data?.data?.let{uri->when(requestCode){pickVideo->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)};pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}}}}
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+  super.onActivityResult(requestCode,resultCode,data)
+  if(resultCode!=RESULT_OK)return
+  val uri=data?.data ?: return
+  when(requestCode){
+   pickVideo->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)}
+   pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}
+   exportBackupRequest->writeUserBackup(uri)
+   importBackupRequest->readUserBackup(uri)
+  }
+ }
+ private fun exportUserBackup(){
+  val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+   addCategory(Intent.CATEGORY_OPENABLE);type="application/json"
+   putExtra(Intent.EXTRA_TITLE,"TianGongFilm-backup-${System.currentTimeMillis()}.json")
+  }
+  startActivityForResult(intent,exportBackupRequest)
+ }
+ private fun writeUserBackup(uri:Uri){
+  runCatching{
+   val fav=JSONArray()
+   favorites().sorted().forEach{fav.put(it)}
+   val backup=JSONObject()
+    .put("format","tiangong-film-backup")
+    .put("schema_version",1)
+    .put("app_version",packageManager.getPackageInfo(packageName,0).versionName)
+    .put("created_at",System.currentTimeMillis())
+    .put("favorites",fav)
+    .put("history_json",JSONArray(prefs.getString("history_json","[]") ?: "[]"))
+    .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
+    .put("search_terms",prefs.getString("search_terms","") ?: "")
+    .put("last_uri",prefs.getString("last_uri","") ?: "")
+   contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(backup.toString(2))}
+    ?: throw IllegalStateException("无法创建备份文件")
+   toast("数据备份已导出")
+  }.onFailure{toast("备份导出失败："+(it.message ?: "未知错误"))}
+ }
+ private fun importUserBackup(){
+  val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
+   addCategory(Intent.CATEGORY_OPENABLE);type="application/json"
+  }
+  startActivityForResult(intent,importBackupRequest)
+ }
+ private fun readUserBackup(uri:Uri){
+  runCatching{
+   val raw=contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}
+    ?: throw IllegalStateException("无法读取备份文件")
+   if(raw.toByteArray(Charsets.UTF_8).size>5*1024*1024)throw IllegalArgumentException("备份文件超过 5 MB")
+   val backup=JSONObject(raw)
+   require(backup.optString("format")=="tiangong-film-backup"){"不是天工影视备份文件"}
+   require(backup.optInt("schema_version")==1){"暂不支持此备份版本"}
+   val fav=backup.optJSONArray("favorites") ?: JSONArray()
+   val history=backup.optJSONArray("history_json") ?: JSONArray()
+   val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
+   require(fav.length()<=5000 && history.length()<=1000 && playlist.length()<=10000){"备份记录数量超出限制"}
+   for(i in 0 until fav.length())require(fav.optString(i).length()<=2048){"收藏记录格式无效"}
+   for(i in 0 until history.length())require(history.optJSONObject(i)!=null){"播放历史格式无效"}
+   for(i in 0 until playlist.length())require(playlist.optJSONObject(i)!=null){"播放列表格式无效"}
+   AlertDialog.Builder(this)
+    .setTitle("恢复天工影视数据")
+    .setMessage("备份时间："+backup.optLong("created_at")+"\n将替换当前收藏、播放历史、播放列表和搜索历史。建议先导出当前数据备份。")
+    .setNegativeButton("取消",null)
+    .setPositiveButton("确认恢复"){_,_->
+     val set=mutableSetOf<String>()
+     for(i in 0 until fav.length())set.add(fav.optString(i))
+     prefs.edit()
+      .putStringSet("favorites",set)
+      .putString("history_json",history.toString())
+      .putString("playlist_json",playlist.toString())
+      .putString("search_terms",backup.optString("search_terms",""))
+      .putString("last_uri",backup.optString("last_uri",""))
+      .apply()
+     toast("数据恢复完成")
+     showHistory()
+    }.show()
+  }.onFailure{toast("备份文件无效或读取失败："+(it.message ?: "未知错误"))}
+ }
  private fun playlistUriKey(raw:String):String{
   val uri=runCatching{Uri.parse(raw.trim())}.getOrNull() ?: return raw.trim()
   return runCatching{uri.buildUpon().encodedAuthority(uri.encodedAuthority?.lowercase()).fragment(null).build().toString()}.getOrDefault(raw.trim())
