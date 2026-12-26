@@ -810,6 +810,20 @@ class MainActivity : Activity() {
   playbackHandler.postDelayed(playbackLoadTimeout,30000)
   player.setVideoURI(u);player.post{scroll.smoothScrollTo(0,player.top)}
  }
+ override fun onDestroy(){
+  if(::player.isInitialized){
+   savePlaybackProgress()
+   player.keepScreenOn=false
+   runCatching{player.stopPlayback()}
+  }
+  pendingPlaybackRetry?.let{playbackHandler.removeCallbacks(it)}
+  pendingPlaybackRetry=null
+  playbackHandler.removeCallbacks(playbackLoadTimeout)
+  playbackHandler.removeCallbacks(progressSaver)
+  playbackHandler.removeCallbacks(uiProgressUpdater)
+  activeMediaPlayer=null
+  super.onDestroy()
+ }
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK)return;data?.data?.let{uri->when(requestCode){pickVideo->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};startPlayback(uri)};pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}}}}
  private fun playlistUriKey(raw:String):String{
