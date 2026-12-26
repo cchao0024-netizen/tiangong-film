@@ -413,7 +413,8 @@ class MainActivity : Activity() {
   dialog.show()
   thread {
    try{
-    val detail=synchronized(movieDetailCache){movieDetailCache[id]?.let{JSONObject(it.toString())}} ?: run {
+    val detail=synchronized(movieDetailCache){movieDetailCache[id]?.let{JSONObject(it.toString())}}
+     ?: persistentMovieDetail(id) ?: run {
      val uri=Uri.parse(BuildConfig.METADATA_BASE_URL.trimEnd('/')+"/v1/movie/"+id)
      val conn=(URL(uri.toString()).openConnection() as HttpURLConnection).apply{connectTimeout=10000;readTimeout=15000;requestMethod="GET"}
      val status=conn.responseCode
@@ -421,7 +422,10 @@ class MainActivity : Activity() {
      val body=stream?.bufferedReader()?.use{it.readText()} ?: ""
      conn.disconnect()
      if(status !in 200..299){val code=runCatching{JSONObject(body).optString("error")}.getOrDefault("");val message=when(status){503->"天工影视在线资料服务尚未部署或尚未配置";429->"资料服务请求过于频繁，请稍后再试";502->"资料服务暂时无法连接上游，请稍后重试";401,403->"资料服务授权配置异常，请联系维护者";else->"影片详情获取失败（HTTP "+status+"）"};throw IllegalStateException(if(code.isBlank())message else message+"（"+code+"）")}
-     JSONObject(body).also{obj->synchronized(movieDetailCache){movieDetailCache[id]=JSONObject(obj.toString())}}
+     JSONObject(body).also{obj->
+      synchronized(movieDetailCache){movieDetailCache[id]=JSONObject(obj.toString())}
+      persistMovieDetail(id,obj)
+     }
     }
     val countries=detail.optJSONArray("production_countries") ?: JSONArray()
     val countryNames=(0 until countries.length()).mapNotNull{countries.optJSONObject(it)?.optString("name")?.takeIf{n->n.isNotBlank()}}.joinToString("、")
@@ -442,6 +446,11 @@ class MainActivity : Activity() {
      val dates=region.optJSONArray("release_dates") ?: continue
      val certs=(0 until dates.length()).mapNotNull{dates.optJSONObject(it)?.optString("certification")?.takeIf{v->v.isNotBlank()}}.distinct()
      if(certs.isNotEmpty())certificationLines.add(code+"："+certs.joinToString(" / "))
+    }
+    if(isFavorite(id)){
+     val metadata=favoriteMetadata()
+     metadata.put(id,JSONObject(detail.toString()))
+     prefs.edit().putString("favorite_metadata_json",metadata.toString()).apply()
     }
     val overview=detail.optString("overview").ifBlank{"暂无简介"}
     val lines=listOf(date,language,adult,runtimeText,if(countryNames.isNotBlank()) "制作国家/地区："+countryNames else "",if(genreNames.isNotBlank()) "类型："+genreNames else "",if(certificationLines.isNotEmpty()) "地区发行分级：\n"+certificationLines.joinToString("\n") else "地区发行分级：资料库未提供",rating,popularity,overview).filter{it.isNotBlank()}
@@ -565,6 +574,26 @@ class MainActivity : Activity() {
 
  private fun favorites():MutableSet<String> = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
  private fun isFavorite(id:String)=favorites().any{it.substringBefore("|")==id}
+ private fun persistentMovieDetail(id:String):JSONObject?{
+  if(id.isBlank())return null
+  return runCatching{
+   val cache=JSONObject(prefs.getString("movie_detail_cache_json","{}") ?: "{}")
+   cache.optJSONObject(id)?.let{JSONObject(it.toString())}
+  }.getOrNull()
+ }
+ private fun persistMovieDetail(id:String,detail:JSONObject){
+  if(id.isBlank())return
+  runCatching{
+   val cache=JSONObject(prefs.getString("movie_detail_cache_json","{}") ?: "{}")
+   cache.put(id,JSONObject(detail.toString()))
+   while(cache.length()>80){
+    val keys=cache.keys()
+    if(!keys.hasNext())break
+    cache.remove(keys.next())
+   }
+   prefs.edit().putString("movie_detail_cache_json",cache.toString()).apply()
+  }
+ }
  private fun favoriteMetadata():JSONObject = try{JSONObject(prefs.getString("favorite_metadata_json","{}") ?: "{}")}catch(_:Exception){JSONObject()}
  private fun toggleFavorite(id:String,title:String,item:JSONObject?=null){
   val set=favorites();val old=set.firstOrNull{it.substringBefore("|")==id}
@@ -605,6 +634,7 @@ class MainActivity : Activity() {
    .put("created_at",System.currentTimeMillis())
    .put("favorites",fav)
    .put("favorite_metadata",favoriteMetadata())
+   .put("movie_detail_cache",JSONObject(prefs.getString("movie_detail_cache_json","{}") ?: "{}"))
    .put("history_json",JSONArray(prefs.getString("history_json","[]") ?: "[]"))
    .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
    .put("playlist_snapshots",playlistSnapshots())
@@ -945,6 +975,7 @@ class MainActivity : Activity() {
    val backup=selected ?: throw IllegalStateException(lastError?.message ?: "没有可用的自动备份")
    val fav=backup.optJSONArray("favorites") ?: JSONArray()
    val metadata=backup.optJSONObject("favorite_metadata") ?: JSONObject()
+   val detailCache=backup.optJSONObject("movie_detail_cache") ?: JSONObject()
    val history=backup.optJSONArray("history_json") ?: JSONArray()
    val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
    val snapshots=backup.optJSONObject("playlist_snapshots") ?: JSONObject()
@@ -959,6 +990,7 @@ class MainActivity : Activity() {
      for(i in 0 until fav.length())favorites.add(fav.optString(i))
      prefs.edit().putStringSet("favorites",favorites)
       .putString("favorite_metadata_json",metadata.toString())
+      .putString("movie_detail_cache_json",detailCache.toString())
       .putString("history_json",history.toString())
       .putString("playlist_json",playlist.toString())
       .putString("playlist_snapshots_json",snapshots.toString())
