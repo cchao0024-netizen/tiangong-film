@@ -1235,17 +1235,6 @@ class MainActivity : Activity() {
    sortRow.addView(btn(if(playlistSort==key)"✓ $label" else label){playlistSort=key;showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
   }
   results.addView(sortRow)
-  val selectedCount=selectedPlaylistUris.size
-  val batchRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-  batchRow.addView(btn("全选当前筛选项"){visibleItems.forEach{val uri=it.optString("uri");if(uri.isNotBlank())selectedPlaylistUris.add(uri)};showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
-  batchRow.addView(btn("清除选择（$selectedCount）"){selectedPlaylistUris.clear();showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
-  results.addView(batchRow)
-  if(selectedCount>0){
-   results.addView(btn("批量复制/移动（$selectedCount）"){showBatchPlaylistTransfer(filter)})
-   results.addView(btn("批量删除（$selectedCount）"){confirmBatchPlaylistDelete(filter)})
-  }
-  if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
-  results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   val visibleItems=(0 until entries.length()).mapNotNull{entries.optJSONObject(it)}
    .filter{item->
     val status=item.optString("check_status","unchecked")
@@ -1257,6 +1246,17 @@ class MainActivity : Activity() {
     "status"->items.sortedBy{it.optString("check_status","unchecked")}
     else->items
    }}
+  val selectedCount=selectedPlaylistUris.size
+  val batchRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  batchRow.addView(btn("全选当前筛选项"){visibleItems.forEach{val uri=it.optString("uri");if(uri.isNotBlank())selectedPlaylistUris.add(uri)};showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
+  batchRow.addView(btn("清除选择（$selectedCount）"){selectedPlaylistUris.clear();showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
+  results.addView(batchRow)
+  if(selectedCount>0){
+   results.addView(btn("批量复制/移动（$selectedCount）"){showBatchPlaylistTransfer(filter)})
+   results.addView(btn("批量删除（$selectedCount）"){confirmBatchPlaylistDelete(filter)})
+  }
+  if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
+  results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   for(item in visibleItems){
    val title=item.optString("title","视频");val raw=item.optString("uri")
    val status=item.optString("check_status","unchecked")
