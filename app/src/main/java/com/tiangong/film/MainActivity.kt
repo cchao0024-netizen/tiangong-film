@@ -1238,9 +1238,29 @@ class MainActivity : Activity() {
    val checkLabel=when(status){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 跳过";else->" · 未检测"}
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
    line.addView(btn("▶  "+title+checkLabel+" · "+playlistSourceLabel(raw)){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn("复制/移动"){showPlaylistTransfer(item,raw,filter)})
    line.addView(btn("删除"){removePlaylistEntry(raw,filter)})
    results.addView(line)
   }
+ }
+ private fun showPlaylistTransfer(item:JSONObject,raw:String,filter:String){
+  val snapshots=playlistSnapshots()
+  val names=(0 until snapshots.length()).mapNotNull{snapshots.names()?.optString(it)}.filter{it.isNotBlank()}.sorted()
+  if(names.isEmpty()){toast("请先保存或导入一个独立播放列表");return}
+  AlertDialog.Builder(this).setTitle("复制/移动到哪个列表？").setItems(names.toTypedArray()){_,which->
+   val targetName=names[which]
+   val target= snapshots.optJSONArray(targetName) ?: JSONArray()
+   val merged=mergePlaylistEntries(target,JSONArray().put(JSONObject(item.toString())))
+   if(merged.second>0){toast("目标列表已存在该影片，没有重复添加");return@setItems}
+   snapshots.put(targetName,merged.first)
+   prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+   AlertDialog.Builder(this).setMessage("已复制到“$targetName”。是否同时从当前列表移除？")
+    .setNegativeButton("仅复制"){_,_->toast("已复制影片到：$targetName")}
+    .setPositiveButton("移动"){_,_->
+     removePlaylistEntry(raw,filter)
+     toast("已移动影片到：$targetName")
+    }.show()
+  }.show()
  }
  private fun removePlaylistEntry(raw:String,filter:String){
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
