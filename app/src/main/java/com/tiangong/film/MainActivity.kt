@@ -78,6 +78,7 @@ class MainActivity : Activity() {
  private val pickPlaylist = 4103
  private val exportBackupRequest = 4104
  private val importBackupRequest = 4105
+ private val exportPlaylistRequest = 4106
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
  private fun text(s:String,size:Float=16f)=TextView(this).apply{text=s;textSize=size;setTextColor(Color.DKGRAY);setPadding(4,dp(8),4,dp(8))}
  private fun btn(s:String, f:()->Unit)=Button(this).apply{text=s;setOnClickListener{f()}}
@@ -838,6 +839,7 @@ class MainActivity : Activity() {
    pickPlaylist->{runCatching{contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};importPlaylist(uri)}
    exportBackupRequest->writeUserBackup(uri)
    importBackupRequest->readUserBackup(uri)
+   exportPlaylistRequest->writePlaylistExport(uri)
   }
  }
  private fun exportUserBackup(){
@@ -1034,9 +1036,40 @@ class MainActivity : Activity() {
   val host=uri?.host?.lowercase()?.removePrefix("www.")
   return host?.takeIf{it.isNotBlank()} ?: "本地或未知来源"
  }
+ private fun exportPlaylist(){
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  if(entries.length()==0){toast("播放列表为空");return}
+  val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+   addCategory(Intent.CATEGORY_OPENABLE);type="audio/x-mpegurl"
+   putExtra(Intent.EXTRA_TITLE,"TianGongFilm-playlist.m3u")
+  }
+  startActivityForResult(intent,exportPlaylistRequest)
+ }
+ private fun writePlaylistExport(uri:Uri){
+  runCatching{
+   val entries=JSONArray(prefs.getString("playlist_json","[]") ?: "[]")
+   val out=StringBuilder("#EXTM3U\\n")
+   var count=0
+   for(i in 0 until entries.length()){
+    val item=entries.optJSONObject(i) ?: continue
+    val raw=item.optString("uri").trim()
+    val parsed=runCatching{Uri.parse(raw)}.getOrNull() ?: continue
+    if(parsed.scheme!="https" || parsed.host.isNullOrBlank())continue
+    val title=item.optString("title","视频").replace('\\r',' ').replace('\\n',' ').replace(","," ")
+    out.append("#EXTINF:-1,").append(title.ifBlank{"视频"}).append('\\n')
+    out.append(raw).append('\\n')
+    count++
+   }
+   require(count>0){"没有可导出的 HTTPS 播放地址"}
+   contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(out.toString())}
+    ?: throw IllegalStateException("无法创建播放列表文件")
+   toast("已导出 $count 条播放地址")
+  }.onFailure{toast("播放列表导出失败："+(it.message ?: "未知错误"))}
+ }
  private fun showPlaylist(){
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  results.addView(btn("导出播放列表（M3U）"){exportPlaylist()})
   if(entries.length()==0){results.addView(text("暂无已导入的播放列表"));return}
   val responsiveCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="responsive"}
   val missingCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="missing"}
