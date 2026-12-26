@@ -611,6 +611,8 @@ class MainActivity : Activity() {
   prefs.edit().putString("history_json",updated.toString()).apply()
  }
  private var playbackLoadToken=0
+ private var playbackRetryCount=0
+ private var pendingPlaybackRetry:Runnable?=null
  private val playbackLoadTimeout=object:Runnable{
   override fun run(){
    if(!::info.isInitialized || !::retryButton.isInitialized)return
@@ -725,10 +727,13 @@ class MainActivity : Activity() {
   if(u==null||u.scheme!="https"||u.host.isNullOrBlank()){toast("请输入有效的 HTTPS 视频地址");return}
   startPlayback(u)
  }
- private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频"){
+ private fun startPlayback(u:Uri,title:String=u.lastPathSegment ?: "视频",automaticRetry:Boolean=false){
   if(u.scheme!="https" && u.scheme!="content"){toast("播放地址必须是有效的 HTTPS 或本地授权文件");return}
   if(u.scheme=="https" && u.host.isNullOrBlank()){toast("播放地址域名无效");return}
   val raw=u.toString()
+  if(!automaticRetry)playbackRetryCount=0
+  pendingPlaybackRetry?.let{playbackHandler.removeCallbacks(it)}
+  pendingPlaybackRetry=null
   playbackLoadToken++
   playbackHandler.removeCallbacks(playbackLoadTimeout)
   lastPlaybackTitle=title
@@ -740,6 +745,7 @@ class MainActivity : Activity() {
   player.setOnPreparedListener{media->
    playbackHandler.removeCallbacks(playbackLoadTimeout)
    if(::retryButton.isInitialized)retryButton.visibility=View.GONE
+   playbackRetryCount=0
    media.isLooping=false;player.keepScreenOn=true;applyPlaybackSpeed(media)
    val duration=media.duration
    if(pendingResumeMs>5000 && duration>0 && pendingResumeMs<duration-5000){player.seekTo(pendingResumeMs);info.text="已恢复上次进度：${pendingResumeMs/60000} 分钟"}else{info.text="正在播放：${title}"}
@@ -758,8 +764,24 @@ class MainActivity : Activity() {
     android.media.MediaPlayer.MEDIA_ERROR_UNSUPPORTED->"设备不支持该视频编码格式"
     else->"视频源不可用或格式不受支持"
    }
-   info.text="播放失败：$reason（错误 $what/$extra）"
-   if(::retryButton.isInitialized)retryButton.visibility=View.VISIBLE
+   if(what==android.media.MediaPlayer.MEDIA_ERROR_IO && playbackRetryCount<2){
+    playbackRetryCount++
+    val attempt=playbackRetryCount
+    val failedToken=playbackLoadToken
+    info.text="网络读取失败，${attempt}/2 次自动重试中…"
+    if(::retryButton.isInitialized)retryButton.visibility=View.GONE
+    val retry=Runnable{
+     pendingPlaybackRetry=null
+     if(activePlaybackUri==raw && playbackLoadToken==failedToken){
+      startPlayback(Uri.parse(raw),title,automaticRetry=true)
+     }
+    }
+    pendingPlaybackRetry=retry
+    playbackHandler.postDelayed(retry,if(attempt==1)2000L else 5000L)
+   }else{
+    info.text="播放失败：$reason（错误 $what/$extra）"
+    if(::retryButton.isInitialized)retryButton.visibility=View.VISIBLE
+   }
    true
   }
   prefs.edit().putString("last_uri",raw).apply()
