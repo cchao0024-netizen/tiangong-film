@@ -106,6 +106,7 @@ class MainActivity : Activity() {
   col.addView(btn("更多结果"){loadMoreTmdbResults()})
   col.addView(btn("导出数据备份"){exportUserBackup()})
   col.addView(btn("导入数据备份"){importUserBackup()})
+  col.addView(btn("恢复最近自动备份"){restoreAutomaticLocalBackup()})
   
   results=LinearLayout(this).apply{orientation=1}
   col.addView(results)
@@ -906,6 +907,58 @@ class MainActivity : Activity() {
     ?: throw IllegalStateException("无法创建备份文件")
    toast("数据备份已导出")
   }.onFailure{toast("备份导出失败："+(it.message ?: "未知错误"))}
+ }
+ private fun restoreAutomaticLocalBackup(){
+  runCatching{
+   val directory=java.io.File(filesDir,"automatic-backups")
+   val candidates=listOf(java.io.File(directory,"latest.json"),java.io.File(directory,"previous.json"))
+   var selected:JSONObject?=null
+   var lastError:Throwable?=null
+   for(file in candidates){
+    if(!file.isFile || file.length()<=0L || file.length()>5L*1024L*1024L)continue
+    try{
+     val backup=JSONObject(file.readText(Charsets.UTF_8))
+     require(backup.optString("format")=="tiangong-film-backup"){"备份格式错误"}
+     require(backup.optInt("schema_version")==1){"备份版本不支持"}
+     val supplied=backup.optString("sha256","")
+     require(supplied.matches(Regex("[0-9a-fA-F]{64}"))){"缺少有效 SHA256"}
+     val payload=JSONObject(backup.toString()).apply{remove("sha256")}
+     val actual=java.security.MessageDigest.getInstance("SHA-256")
+      .digest(payload.toString().toByteArray(Charsets.UTF_8))
+      .joinToString(""){"%02x".format(it)}
+     require(actual.equals(supplied,true)){"SHA256 校验失败"}
+     selected=backup
+     break
+    }catch(error:Throwable){lastError=error}
+   }
+   val backup=selected ?: throw IllegalStateException(lastError?.message ?: "没有可用的自动备份")
+   val fav=backup.optJSONArray("favorites") ?: JSONArray()
+   val metadata=backup.optJSONObject("favorite_metadata") ?: JSONObject()
+   val history=backup.optJSONArray("history_json") ?: JSONArray()
+   val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
+   val snapshots=backup.optJSONObject("playlist_snapshots") ?: JSONObject()
+   require(fav.length()<=5000 && history.length()<=1000 && playlist.length()<=10000 && snapshots.length()<=100){"自动备份记录超出限制"}
+   for(i in 0 until history.length())require(history.optJSONObject(i)!=null){"播放历史数据无效"}
+   for(i in 0 until playlist.length())require(playlist.optJSONObject(i)!=null){"播放列表数据无效"}
+   AlertDialog.Builder(this).setTitle("恢复自动备份")
+    .setMessage("备份时间："+backup.optLong("created_at")+"\n将恢复收藏、历史、播放列表和搜索记录。建议确认后执行。")
+    .setNegativeButton("取消",null)
+    .setPositiveButton("恢复"){_,_->
+     val favorites=mutableSetOf<String>()
+     for(i in 0 until fav.length())favorites.add(fav.optString(i))
+     prefs.edit().putStringSet("favorites",favorites)
+      .putString("favorite_metadata_json",metadata.toString())
+      .putString("history_json",history.toString())
+      .putString("playlist_json",playlist.toString())
+      .putString("playlist_snapshots_json",snapshots.toString())
+      .putString("active_playlist_snapshot_name",backup.optString("active_playlist_snapshot_name",""))
+      .putString("search_terms",backup.optString("search_terms",""))
+      .putString("last_uri",backup.optString("last_uri","")).apply()
+     selectedPlaylistUris.clear()
+     toast("自动备份恢复完成")
+     showHistory()
+    }.show()
+  }.onFailure{toast("自动备份恢复失败："+(it.message ?: "未知错误"))}
  }
  private fun importUserBackup(){
   val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
