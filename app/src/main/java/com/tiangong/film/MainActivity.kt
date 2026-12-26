@@ -282,7 +282,7 @@ class MainActivity : Activity() {
       details.addView(btn(title){if(!tryPlayMatchingPlaylistItem(title))showCatalogDetails(item)})
       details.addView(text(listOf(type.uppercase(),date,language.uppercase(),if(item.has("vote_average")) "评分 "+String.format("%.1f",item.optDouble("vote_average")) else "").filter{it.isNotBlank()}.joinToString(" · "),12f))
       details.addView(text(overview,12f))
-      details.addView(btn(if(isFavorite(item.optString("id"))) "★ 已收藏" else "☆ 收藏"){toggleFavorite(item.optString("id"),title)})
+      details.addView(btn(if(isFavorite(item.optString("id"))) "★ 已收藏" else "☆ 收藏"){toggleFavorite(item.optString("id"),title,item)})
       card.addView(details,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
       results.addView(card)
       loadPoster(poster,item.optString("poster_path"))
@@ -561,19 +561,27 @@ class MainActivity : Activity() {
 
  private fun favorites():MutableSet<String> = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
  private fun isFavorite(id:String)=favorites().any{it.substringBefore("|")==id}
- private fun toggleFavorite(id:String,title:String){
-  val set=favorites(); val old=set.firstOrNull{it.substringBefore("|")==id}
-  if(old!=null)set.remove(old) else set.add(id+"|"+title.replace("|"," "))
-  prefs.edit().putStringSet("favorites",set).apply()
+ private fun favoriteMetadata():JSONObject = try{JSONObject(prefs.getString("favorite_metadata_json","{}") ?: "{}")}catch(_:Exception){JSONObject()}
+ private fun toggleFavorite(id:String,title:String,item:JSONObject?=null){
+  val set=favorites();val old=set.firstOrNull{it.substringBefore("|")==id}
+  val metadata=favoriteMetadata()
+  if(old!=null){set.remove(old);metadata.remove(id)}
+  else{
+   set.add(id+"|"+title.replace("|"," "))
+   if(item!=null)metadata.put(id,JSONObject(item.toString()))
+  }
+  prefs.edit().putStringSet("favorites",set).putString("favorite_metadata_json",metadata.toString()).apply()
  }
  private fun showFavorites(){
   results.removeAllViews()
-  val list=favorites()
+  val list=favorites().sortedBy{it.substringAfter("|",it).lowercase()}
   if(list.isEmpty()){results.addView(text("还没有收藏影片。"));return}
+  val metadata=favoriteMetadata()
   for(entry in list){
    val id=entry.substringBefore("|");val title=entry.substringAfter("|",id)
+   val saved=metadata.optJSONObject(id)?.let{JSONObject(it.toString())}
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
-   line.addView(btn(title){toast("已收藏资料条目；该条目没有保存可播放视频地址。")},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn(title){if(saved!=null)showCatalogDetails(saved) else toast("这是旧版收藏记录，暂无影片详情缓存；请重新搜索后收藏。")},LinearLayout.LayoutParams(0,dp(52),1f))
    line.addView(btn("取消收藏"){toggleFavorite(id,title);showFavorites()})
    results.addView(line)
   }
