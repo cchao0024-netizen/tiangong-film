@@ -1087,10 +1087,71 @@ class MainActivity : Activity() {
    toast("已导出 $count 条播放地址")
   }.onFailure{toast("播放列表导出失败："+(it.message ?: "未知错误"))}
  }
+ private fun playlistSnapshots():JSONObject = try{JSONObject(prefs.getString("playlist_snapshots_json","{}") ?: "{}")}catch(_:Exception){JSONObject()}
+ private fun savePlaylistSnapshot(){
+  val current=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  if(current.length()==0){toast("当前播放列表为空，无法保存");return}
+  val input=EditText(this).apply{hint="例如：动作片、收藏片单"}
+  AlertDialog.Builder(this).setTitle("保存为独立播放列表").setView(input)
+   .setNegativeButton("取消",null)
+   .setPositiveButton("保存"){_,_->
+    val name=input.text.toString().trim().take(60)
+    if(name.isBlank()){toast("请输入列表名称");return@setPositiveButton}
+    val snapshots=playlistSnapshots()
+    snapshots.put(name,JSONArray(current.toString()))
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    toast("已保存独立列表：$name")
+   }.show()
+ }
+ private fun managePlaylistSnapshots(){
+  val snapshots=playlistSnapshots()
+  val names=(0 until snapshots.length()).mapNotNull{snapshots.names()?.optString(it)}
+   .filter{it.isNotBlank()}.sorted()
+  if(names.isEmpty()){toast("还没有保存独立播放列表");return}
+  val labels=names.toTypedArray()
+  AlertDialog.Builder(this).setTitle("选择要切换的播放列表")
+   .setItems(labels){_,which->
+    val name=names[which]
+    val choices=arrayOf("切换到此列表","重命名","删除")
+    AlertDialog.Builder(this).setTitle(name).setItems(choices){_,action->
+     when(action){
+      0->{
+       val selected=snapshots.optJSONArray(name) ?: JSONArray()
+       prefs.edit().putString("playlist_json",selected.toString()).apply()
+       playlistFilter="all"
+       showPlaylist()
+       toast("已切换到：$name")
+      }
+      1->{
+       val input=EditText(this).apply{setText(name);hint="新列表名称"}
+       AlertDialog.Builder(this).setTitle("重命名播放列表").setView(input)
+        .setNegativeButton("取消",null)
+        .setPositiveButton("保存"){_,_->
+         val renamed=input.text.toString().trim().take(60)
+         if(renamed.isBlank()){toast("名称不能为空");return@setPositiveButton}
+         if(renamed!=name && snapshots.has(renamed)){toast("该名称已存在");return@setPositiveButton}
+         val data=snapshots.optJSONArray(name) ?: JSONArray()
+         snapshots.remove(name);snapshots.put(renamed,data)
+         prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+         toast("已重命名为：$renamed")
+        }.show()
+      }
+      2->AlertDialog.Builder(this).setMessage("确定删除独立列表“$name”？当前正在使用的播放列表不受影响。")
+       .setNegativeButton("取消",null).setPositiveButton("删除"){_,_->
+        snapshots.remove(name)
+        prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+        toast("已删除独立列表：$name")
+       }.show()
+     }
+    }.show()
+   }.show()
+ }
  private fun showPlaylist(filter:String=""){
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   results.addView(btn("导出播放列表（M3U）"){exportPlaylist()})
+  results.addView(btn("保存为独立列表"){savePlaylistSnapshot()})
+  results.addView(btn("切换/管理独立列表"){managePlaylistSnapshots()})
   results.addView(btn("搜索播放列表"){
    val input=EditText(this).apply{hint="输入影片名称或播放地址";setText(filter)}
    AlertDialog.Builder(this).setTitle("搜索播放列表").setView(input)
