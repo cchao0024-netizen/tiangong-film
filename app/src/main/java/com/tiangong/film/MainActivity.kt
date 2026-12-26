@@ -622,10 +622,12 @@ class MainActivity : Activity() {
   val previous=java.io.File(directory,"previous.json")
   val temporary=java.io.File(directory,"latest.json.tmp")
   temporary.writeText(payload.toString(2),Charsets.UTF_8)
+  if(previous.exists() && !previous.delete())throw IllegalStateException("无法清理旧备份")
+  if(current.exists() && !current.renameTo(previous))throw IllegalStateException("无法轮换旧备份")
   if(!temporary.renameTo(current)){
-   if(current.exists() && !current.renameTo(previous))throw IllegalStateException("无法轮换旧备份")
-   if(!temporary.renameTo(current))throw IllegalStateException("无法提交新备份")
-  }else if(previous.exists() && previous.length()==0L)previous.delete()
+   if(previous.exists() && !current.exists())previous.renameTo(current)
+   throw IllegalStateException("无法提交新备份")
+  }
  }
  override fun onResume(){
   super.onResume()
