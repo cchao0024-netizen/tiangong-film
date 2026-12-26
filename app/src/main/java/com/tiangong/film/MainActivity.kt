@@ -617,9 +617,27 @@ class MainActivity : Activity() {
   override fun run(){
    if(!::info.isInitialized || !::retryButton.isInitialized)return
    if(info.text.toString()=="正在加载视频…"){
-    info.text="加载超时：视频源未能及时响应，请检查网络或尝试其他播放地址"
-    retryButton.visibility=View.VISIBLE
-    player.keepScreenOn=false
+    if(activePlaybackUri.isNotBlank() && playbackRetryCount<2){
+     playbackRetryCount++
+     val attempt=playbackRetryCount
+     val raw=activePlaybackUri
+     val title=lastPlaybackTitle
+     val failedToken=playbackLoadToken
+     info.text="视频加载超时，${attempt}/2 次自动重试中…"
+     retryButton.visibility=View.GONE
+     val retry=Runnable{
+      pendingPlaybackRetry=null
+      if(activePlaybackUri==raw && playbackLoadToken==failedToken){
+       startPlayback(Uri.parse(raw),title,automaticRetry=true)
+      }
+     }
+     pendingPlaybackRetry=retry
+     playbackHandler.postDelayed(retry,if(attempt==1)2000L else 5000L)
+    }else{
+     info.text="加载超时：已达到自动重试上限，请检查网络或尝试其他播放地址"
+     retryButton.visibility=View.VISIBLE
+     player.keepScreenOn=false
+    }
    }
   }
  }
