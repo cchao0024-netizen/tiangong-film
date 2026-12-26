@@ -1102,8 +1102,8 @@ class MainActivity : Activity() {
     val name=input.text.toString().trim().take(60)
     if(name.isBlank()){toast("请输入列表名称");return@setPositiveButton}
     val snapshots=playlistSnapshots()
+    if(!snapshots.has(name) && snapshots.length()>=100){toast("独立播放列表最多保存 100 个");return@setPositiveButton}
     val save={
-     if(!snapshots.has(name) && snapshots.length()>=100){toast("独立播放列表最多保存 100 个");return@setPositiveButton}
      snapshots.put(name,JSONArray(current.toString()))
      prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
      toast("已保存独立列表：$name")
