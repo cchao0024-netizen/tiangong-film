@@ -876,11 +876,14 @@ class MainActivity : Activity() {
     android.media.MediaPlayer.MEDIA_ERROR_UNSUPPORTED->"设备不支持该视频编码格式"
     else->"视频源不可用或格式不受支持"
    }
-   if(what==android.media.MediaPlayer.MEDIA_ERROR_IO && playbackRetryCount<2){
+   val transientPlaybackError=what==android.media.MediaPlayer.MEDIA_ERROR_IO ||
+    what==android.media.MediaPlayer.MEDIA_ERROR_SERVER_DIED
+   if(transientPlaybackError && playbackRetryCount<2){
     playbackRetryCount++
     val attempt=playbackRetryCount
     val failedToken=playbackLoadToken
-    info.text="网络读取失败，${attempt}/2 次自动重试中…"
+    val retryReason=if(what==android.media.MediaPlayer.MEDIA_ERROR_IO)"网络读取中断" else "播放服务暂时中断"
+    info.text="$retryReason，${attempt}/2 次自动重试中…"
     if(::retryButton.isInitialized)retryButton.visibility=View.GONE
     val retry=Runnable{
      pendingPlaybackRetry=null
