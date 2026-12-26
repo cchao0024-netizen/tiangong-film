@@ -944,17 +944,27 @@ class MainActivity : Activity() {
  private fun importPlaylist(uri:Uri){
   thread {
    try{
-    val raw=contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()} ?: throw IllegalStateException("无法读取播放列表文件")
-    val imported=JSONArray();var title="未命名视频"
-    for(lineRaw in raw.lines()){
-     val line=lineRaw.trim();if(line.isBlank())continue
-     if(line.startsWith("#EXTINF",true)){title=line.substringAfter(',',"未命名视频").trim().ifBlank{"未命名视频"};continue}
-     if(line.startsWith("#"))continue
-     val video=runCatching{Uri.parse(line)}.getOrNull() ?: continue
-     if(video.scheme!="https" || video.host.isNullOrBlank())continue
-     imported.put(JSONObject().put("title",title).put("uri",video.toString()))
-     title="未命名视频"
-    }
+    val imported=JSONArray();var title="未命名视频";var lineCount=0;var byteCount=0
+    contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{reader->
+     while(true){
+      val lineRaw=reader.readLine() ?: break
+      byteCount+=lineRaw.toByteArray(Charsets.UTF_8).size+1
+      if(byteCount>5*1024*1024)throw IllegalArgumentException("播放列表超过 5 MB，已停止导入")
+      lineCount++
+      if(lineCount>20000)throw IllegalArgumentException("播放列表行数超过 20000，已停止导入")
+      val line=lineRaw.trim();if(line.isBlank())continue
+      if(line.startsWith("#EXTINF",true)){
+       title=line.substringAfter(',',"未命名视频").trim().take(200).ifBlank{"未命名视频"}
+       continue
+      }
+      if(line.startsWith("#"))continue
+      val video=runCatching{Uri.parse(line)}.getOrNull() ?: continue
+      if(video.scheme!="https" || video.host.isNullOrBlank())continue
+      if(imported.length()>=10000)throw IllegalArgumentException("单个播放列表最多导入 10000 条视频")
+      imported.put(JSONObject().put("title",title).put("uri",video.toString()))
+      title="未命名视频"
+     }
+    } ?: throw IllegalStateException("无法读取播放列表文件")
     runOnUiThread{
      if(imported.length()==0){toast("没有找到有效的 HTTPS 视频地址");return@runOnUiThread}
      val merged=JSONArray();val seen=HashSet<String>()
