@@ -1131,7 +1131,7 @@ class MainActivity : Activity() {
   }
   runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("上次播放地址无法打开，请重新选择视频")}
  }
- private fun showHistory(filter:String=""){
+ private fun showHistory(filter:String="",progressFilter:String="all"){
   results.removeAllViews()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   val normalized=filter.trim()
@@ -1146,8 +1146,22 @@ class MainActivity : Activity() {
    AlertDialog.Builder(this).setMessage("确定清空全部播放历史？").setNegativeButton("取消",null)
     .setPositiveButton("清空"){_,_->prefs.edit().putString("history_json","[]").remove("last_uri").apply();showHistory()}.show()
   })
+  val filters=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  filters.addView(btn(if(progressFilter=="all")"✓ 全部" else "全部"){showHistory(normalized,"all")})
+  filters.addView(btn(if(progressFilter=="unfinished")"✓ 未看完" else "未看完"){showHistory(normalized,"unfinished")})
+  filters.addView(btn(if(progressFilter=="finished")"✓ 已看完" else "已看完"){showHistory(normalized,"finished")})
+  results.addView(filters)
   val filtered=(0 until history.length()).mapNotNull{history.optJSONObject(it)}
    .filter{normalized.isBlank() || it.optString("title").contains(normalized,true) || it.optString("uri").contains(normalized,true)}
+   .filter{
+    val position=it.optLong("position_ms",0L).coerceAtLeast(0L)
+    val duration=it.optLong("duration_ms",0L).coerceAtLeast(0L)
+    when(progressFilter){
+     "unfinished"->position>0L && (duration<=0L || position<duration*0.95)
+     "finished"->duration>0L && position>=duration*0.95
+     else->true
+    }
+   }
   if(filtered.isEmpty()){results.addView(text(if(history.length()==0)"暂无播放历史" else "没有匹配的播放记录"));return}
   results.addView(text("共 "+filtered.size+" 条匹配记录",12f))
   for(item in filtered){
