@@ -243,7 +243,7 @@ class MainActivity : Activity() {
       if(tmdbYear.isNotBlank() && date!=tmdbYear)continue
       val language=item.optString("original_language").lowercase()
       if(tmdbLanguage.isNotBlank() && language!=tmdbLanguage)continue
-      if(tmdbCountry.isNotBlank() && !matchesCountry(item,tmdbCountry,language))continue
+      if(tmdbCountry.isNotBlank() && !matchesCountry(item,tmdbCountry))continue
       eligible.add(item)
      }
      val ordered=when(tmdbSortMode){
@@ -304,7 +304,9 @@ class MainActivity : Activity() {
    if(bitmap!=null)runOnUiThread{if(view.tag==imageUrl)view.setImageBitmap(bitmap)}
   }
  }
- private fun matchesCountry(item:JSONObject,country:String,language:String):Boolean{
+ private fun matchesCountry(item:JSONObject,country:String):Boolean{
+  // A spoken language is not proof of a production country. Only accept
+  // explicit country metadata to avoid false positives (for example English != US).
   val origins=item.optJSONArray("origin_country")
   if(origins!=null)for(i in 0 until origins.length())if(origins.optString(i).equals(country,true))return true
   val production=item.optJSONArray("production_countries")
@@ -312,10 +314,7 @@ class MainActivity : Activity() {
    val code=production.optJSONObject(i)?.optString("iso_3166_1","") ?: ""
    if(code.equals(country,true))return true
   }
-  val languageCountry=when(language){
-   "ja"->"JP";"ko"->"KR";"zh"->"CN";"hi"->"IN";"fr"->"FR";"de"->"DE";"it"->"IT";"es"->"ES";"pt"->"BR";"en"->"US";else->""
-  }
-  return languageCountry==country
+  return false
  }
  private fun saveSearchTerm(term:String){
   val values=prefs.getString("search_terms","")?.split("\n")?.filter{it.isNotBlank()}?.toMutableList() ?: mutableListOf()
