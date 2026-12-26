@@ -66,7 +66,7 @@ jobs:
           git archive --format=zip --output=dist/TianGongFilm/天工影视-V1.9.0-完整源码.zip HEAD
           (cd dist/TianGongFilm && sha256sum app-debug.apk 天工影视-V1.9.0-完整源码.zip > SHA256清单.txt)
           printf '天工影视 V1.9.0 构建报告\\n\\n提交：%s\\n版本：1.9.0 (75)\\n在线资料服务：%s\\n自动化单元测试：通过（testDebugUnitTest）\\nAPK：app-debug.apk\\n源码：天工影视-V1.9.0-完整源码.zip\\n校验：SHA256清单.txt\\n\\n说明：构建与 ZIP 完整性检查通过不代表已完成 Android 真机播放验收。\\n' "$GITHUB_SHA" "${ONLINE_METADATA:-false}" > dist/TianGongFilm/构建测试报告.txt
-          printf '天工影视 Android 安装说明\n\n1. 解压本 ZIP。\n2. 点击 app-debug.apk 安装。\n3. 如系统提示，允许本次文件管理器安装应用。\n4. APK 的 SHA256 值见 APK_SHA256.txt。\n' > dist/TianGongFilm/安装说明.txt
+          printf '天工影视 Android 安装说明\n\n1. 解压本 ZIP。\n2. 点击 app-debug.apk 安装。\n3. 如系统提示，允许本次文件管理器安装应用。\n4. APK 和完整源码的 SHA256 值见 SHA256清单.txt。\n5. 完整源码见 天工影视-V1.9.0-完整源码.zip。\n6. 在线资料服务状态见 SERVICE_STATUS.txt。\n' > dist/TianGongFilm/安装说明.txt
           cd dist
           zip -r "TianGongFilm-V1.9.0-Build-${GITHUB_RUN_NUMBER}.zip" TianGongFilm
           unzip -t "TianGongFilm-V1.9.0-Build-${GITHUB_RUN_NUMBER}.zip"
