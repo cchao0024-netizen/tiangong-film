@@ -861,6 +861,11 @@ class MainActivity : Activity() {
     .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
     .put("search_terms",prefs.getString("search_terms","") ?: "")
     .put("last_uri",prefs.getString("last_uri","") ?: "")
+   val canonical=backup.toString()
+   val checksum=java.security.MessageDigest.getInstance("SHA-256")
+    .digest(canonical.toByteArray(Charsets.UTF_8))
+    .joinToString(""){"%02x".format(it)}
+   backup.put("sha256",checksum)
    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(backup.toString(2))}
     ?: throw IllegalStateException("无法创建备份文件")
    toast("数据备份已导出")
@@ -874,12 +879,24 @@ class MainActivity : Activity() {
  }
  private fun readUserBackup(uri:Uri){
   runCatching{
-   val raw=contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}
-    ?: throw IllegalStateException("无法读取备份文件")
-   if(raw.toByteArray(Charsets.UTF_8).size>5*1024*1024)throw IllegalArgumentException("备份文件超过 5 MB")
+   val raw=contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{reader->
+    val out=StringBuilder();val buffer=CharArray(8192);var total=0
+    while(true){val count=reader.read(buffer);if(count<0)break;total+=count
+     if(total>5*1024*1024)throw IllegalArgumentException("备份文件超过 5 MB")
+     out.append(buffer,0,count)
+    };out.toString()
+   } ?: throw IllegalStateException("无法读取备份文件")
    val backup=JSONObject(raw)
    require(backup.optString("format")=="tiangong-film-backup"){"不是天工影视备份文件"}
    require(backup.optInt("schema_version")==1){"暂不支持此备份版本"}
+   val suppliedChecksum=backup.optString("sha256","")
+   if(suppliedChecksum.isNotBlank()){
+    val payload=JSONObject(backup.toString()).apply{remove("sha256")}
+    val actual=java.security.MessageDigest.getInstance("SHA-256")
+     .digest(payload.toString().toByteArray(Charsets.UTF_8))
+     .joinToString(""){"%02x".format(it)}
+    require(actual.equals(suppliedChecksum,true)){"备份校验失败，文件可能已损坏或被修改"}
+   }
    val fav=backup.optJSONArray("favorites") ?: JSONArray()
    val history=backup.optJSONArray("history_json") ?: JSONArray()
    val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
