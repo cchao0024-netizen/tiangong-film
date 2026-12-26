@@ -42,6 +42,7 @@ class MainActivity : Activity() {
  private lateinit var catalogSortButton: Button
  private lateinit var catalogFilterSummary: TextView
  private var playlistFilter="all"
+ private var playlistSort="default"
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
  private var fullscreenControls:View?=null
@@ -1226,15 +1227,28 @@ class MainActivity : Activity() {
   val filterOptions=listOf("all" to "全部","responsive" to "可响应","missing" to "失效","uncertain" to "未判定","unchecked" to "未检测")
   filterOptions.forEach{(key,label)->filters.addView(btn(label){playlistFilter=key;showPlaylist()},LinearLayout.LayoutParams(0,dp(44),1f))}
   results.addView(filters)
+  val sortRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  val sortOptions=listOf("default" to "原顺序","title" to "按名称","status" to "按状态")
+  sortOptions.forEach{(key,label)->
+   sortRow.addView(btn(if(playlistSort==key)"✓ $label" else label){playlistSort=key;showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
+  }
+  results.addView(sortRow)
   if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
-  for(i in 0 until entries.length()){
-   val item=entries.optJSONObject(i) ?: continue
+  val visibleItems=(0 until entries.length()).mapNotNull{entries.optJSONObject(it)}
+   .filter{item->
+    val status=item.optString("check_status","unchecked")
+    val matchesFilter=when(playlistFilter){"all"->true;"unchecked"->item.optLong("check_time",0L)==0L;else->status==playlistFilter}
+    val title=item.optString("title","视频");val raw=item.optString("uri")
+    matchesFilter && (filter.isBlank() || title.contains(filter,true) || raw.contains(filter,true))
+   }.let{items->when(playlistSort){
+    "title"->items.sortedBy{it.optString("title","").lowercase()}
+    "status"->items.sortedBy{it.optString("check_status","unchecked")}
+    else->items
+   }}
+  for(item in visibleItems){
    val title=item.optString("title","视频");val raw=item.optString("uri")
    val status=item.optString("check_status","unchecked")
-   val matchesFilter=when(playlistFilter){"all"->true;"unchecked"->item.optLong("check_time",0L)==0L;else->status==playlistFilter}
-   val matchesText=filter.isBlank() || title.contains(filter,true) || raw.contains(filter,true)
-   if(!matchesFilter || !matchesText)continue
    val checkLabel=when(status){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 跳过";else->" · 未检测"}
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
    line.addView(btn("▶  "+title+checkLabel+" · "+playlistSourceLabel(raw)){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}},LinearLayout.LayoutParams(0,dp(52),1f))
