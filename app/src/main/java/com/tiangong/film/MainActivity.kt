@@ -50,6 +50,7 @@ class MainActivity : Activity() {
  private val playbackHandler=Handler(Looper.getMainLooper())
  private var activePlaybackUri=""
  private var pendingResumeMs=0
+ private var resumeAfterBackground=false
  private lateinit var search: EditText
  private lateinit var yearFilter: EditText
  private lateinit var languageFilter: EditText
@@ -572,9 +573,24 @@ class MainActivity : Activity() {
    results.addView(line)
   }
  }
- override fun onPause(){super.onPause();if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);player.keepScreenOn=false}}
- override fun onStop(){if(::player.isInitialized && player.isPlaying){savePlaybackProgress();player.pause()};super.onStop()}
- override fun onResume(){super.onResume();if(::player.isInitialized && player.isPlaying){playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000);playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)}}
+ override fun onPause(){if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);player.keepScreenOn=false};super.onPause()}
+ override fun onStop(){
+  if(::player.isInitialized && player.isPlaying){savePlaybackProgress();resumeAfterBackground=true;player.pause()}
+  super.onStop()
+ }
+ override fun onResume(){
+  super.onResume()
+  if(!::player.isInitialized)return
+  if(resumeAfterBackground && activePlaybackUri.isNotBlank()){
+   resumeAfterBackground=false
+   runCatching{player.start()}.onFailure{info.text="返回应用后无法自动继续播放，请点击重新尝试播放"}
+  }
+  if(player.isPlaying){
+   player.keepScreenOn=true
+   playbackHandler.removeCallbacks(progressSaver);playbackHandler.postDelayed(progressSaver,5000)
+   playbackHandler.removeCallbacks(uiProgressUpdater);playbackHandler.post(uiProgressUpdater)
+  }
+ }
  private fun savePlaybackProgress(){
   if(!::player.isInitialized || activePlaybackUri.isBlank())return
   val position=runCatching{player.currentPosition}.getOrDefault(0)
