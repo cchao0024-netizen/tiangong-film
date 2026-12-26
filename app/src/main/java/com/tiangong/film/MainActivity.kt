@@ -145,7 +145,19 @@ class MainActivity : Activity() {
    results.addView(btn("导入授权播放列表（M3U）"){val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="*/*"};startActivityForResult(i,pickPlaylist)})
    return
   }
-  tmdbLoading=false;tmdbQuery=q;tmdbYear=yearFilter.text.toString().trim();tmdbLanguage=languageFilter.text.toString().trim().lowercase();tmdbCountry=countryFilter.text.toString().trim().uppercase();saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
+  val yearValue=yearFilter.text.toString().trim()
+  val languageValue=languageFilter.text.toString().trim().lowercase()
+  val countryValue=countryFilter.text.toString().trim().uppercase()
+  if(yearValue.isNotBlank() && (!yearValue.matches(Regex("\\d{4}")) || yearValue.toIntOrNull() !in 1888..2099)){
+   toast("年份格式无效，请填写 1888 至 2099 的四位年份");return
+  }
+  if(languageValue.isNotBlank() && !languageValue.matches(Regex("[a-z]{2}"))){
+   toast("语言代码应为两位代码，例如 en、ja、ko、zh");return
+  }
+  if(countryValue.isNotBlank() && !countryValue.matches(Regex("[A-Z]{2}"))){
+   toast("国家/地区代码应为两位代码，例如 US、JP、KR、GB");return
+  }
+  tmdbLoading=false;tmdbQuery=q;tmdbYear=yearValue;tmdbLanguage=languageValue;tmdbCountry=countryValue;saveSearchTerm(q);tmdbPage=1;tmdbTotalPages=1;results.removeAllViews();fetchTmdbPage(append=false)
  }
  private fun refreshCatalogControls(){
   val active=mutableListOf<String>()
