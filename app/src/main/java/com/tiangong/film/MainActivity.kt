@@ -595,11 +595,17 @@ class MainActivity : Activity() {
   if(!::player.isInitialized || activePlaybackUri.isBlank())return
   val position=runCatching{player.currentPosition}.getOrDefault(0)
   val duration=runCatching{player.duration}.getOrDefault(0)
+  // During MediaPlayer error/teardown Android may report 0/0. Do not erase a
+  // previously saved resume point with an unavailable position.
+  if(position<=0 && duration<=0)return
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   val updated=JSONArray()
   for(i in 0 until history.length()){
    val item=history.optJSONObject(i) ?: continue
-   if(item.optString("uri")==activePlaybackUri){item.put("position_ms",position);item.put("duration_ms",duration)}
+   if(item.optString("uri")==activePlaybackUri){
+    if(position>0 || item.optInt("position_ms",0)<=0)item.put("position_ms",position.coerceAtLeast(0))
+    if(duration>0)item.put("duration_ms",duration)
+   }
    updated.put(item)
   }
   prefs.edit().putString("history_json",updated.toString()).apply()
