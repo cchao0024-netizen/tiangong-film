@@ -1527,7 +1527,7 @@ class MainActivity : Activity() {
   }
   runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("上次播放地址无法打开，请重新选择视频")}
  }
- private fun showHistory(filter:String="",progressFilter:String="all"){
+ private fun showHistory(filter:String="",progressFilter:String="all",sortMode:String="recent"){
   results.removeAllViews()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   val normalized=filter.trim()
@@ -1535,17 +1535,21 @@ class MainActivity : Activity() {
    val input=EditText(this).apply{hint="输入影片名称或播放地址";setText(normalized)}
    AlertDialog.Builder(this).setTitle("搜索播放历史").setView(input)
     .setNegativeButton("取消",null)
-    .setPositiveButton("搜索"){_,_->showHistory(input.text.toString())}
-    .setNeutralButton("显示全部"){_,_->showHistory("")}.show()
+    .setPositiveButton("搜索"){_,_->showHistory(input.text.toString(),progressFilter,sortMode)}
+    .setNeutralButton("显示全部"){_,_->showHistory("", "all", sortMode)}.show()
   })
+  results.addView(btn("最近播放"){showHistory(normalized,"all","recent")})
+  results.addView(btn("继续观看"){showHistory(normalized,"unfinished","progress")})
+  results.addView(btn("按播放次数排序"){showHistory(normalized,progressFilter,"count")})
+  results.addView(btn("按播放进度排序"){showHistory(normalized,progressFilter,"progress")})
   results.addView(btn("清空播放历史"){
    AlertDialog.Builder(this).setMessage("确定清空全部播放历史？").setNegativeButton("取消",null)
     .setPositiveButton("清空"){_,_->prefs.edit().putString("history_json","[]").remove("last_uri").apply();showHistory()}.show()
   })
   val filters=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-  filters.addView(btn(if(progressFilter=="all")"✓ 全部" else "全部"){showHistory(normalized,"all")})
-  filters.addView(btn(if(progressFilter=="unfinished")"✓ 未看完" else "未看完"){showHistory(normalized,"unfinished")})
-  filters.addView(btn(if(progressFilter=="finished")"✓ 已看完" else "已看完"){showHistory(normalized,"finished")})
+  filters.addView(btn(if(progressFilter=="all")"✓ 全部" else "全部"){showHistory(normalized,"all",sortMode)})
+  filters.addView(btn(if(progressFilter=="unfinished")"✓ 未看完" else "未看完"){showHistory(normalized,"unfinished",sortMode)})
+  filters.addView(btn(if(progressFilter=="finished")"✓ 已看完" else "已看完"){showHistory(normalized,"finished",sortMode)})
   results.addView(filters)
   val filtered=(0 until history.length()).mapNotNull{history.optJSONObject(it)}
    .filter{normalized.isBlank() || it.optString("title").contains(normalized,true) || it.optString("uri").contains(normalized,true)}
@@ -1557,7 +1561,14 @@ class MainActivity : Activity() {
      "finished"->duration>0L && position>=duration*0.95
      else->true
     }
-   }
+   }.let{items->when(sortMode){
+    "count"->items.sortedByDescending{it.optInt("play_count",0)}
+    "progress"->items.sortedByDescending{item->
+     val duration=item.optLong("duration_ms",0L)
+     if(duration>0)(item.optLong("position_ms",0L).toDouble()/duration.toDouble()) else 0.0
+    }
+    else->items.sortedByDescending{it.optLong("last_played_at",0L)}
+   }}
   if(filtered.isEmpty()){results.addView(text(if(history.length()==0)"暂无播放历史" else "没有匹配的播放记录"));return}
   results.addView(text("共 "+filtered.size+" 条匹配记录",12f))
   for(item in filtered){
@@ -1565,12 +1576,15 @@ class MainActivity : Activity() {
    val position=item.optLong("position_ms",0L).coerceAtLeast(0L)
    val duration=item.optLong("duration_ms",0L).coerceAtLeast(0L)
    val progress=if(duration>0) " · 已看 "+formatTime(position)+" / "+formatTime(duration) else if(position>0) " · 已看 "+formatTime(position) else " · 未播放"
+   val plays=item.optInt("play_count",0)
+   val playedAt=item.optLong("last_played_at",0L)
+   val playedLabel=if(playedAt>0)java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.getDefault()).format(java.util.Date(playedAt)) else "时间未知"
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
    line.addView(btn("▶  "+title){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("该播放地址已失效")}},LinearLayout.LayoutParams(0,dp(52),1f))
    line.addView(btn("填入地址"){url.setText(raw)})
    line.addView(btn("删除"){removeHistoryEntry(raw,normalized)})
    results.addView(line)
-   results.addView(text(progress,12f))
+   results.addView(text("$progress · 播放 $plays 次 · $playedLabel",12f))
   }
  }
  private fun removeHistoryEntry(raw:String,filter:String){
