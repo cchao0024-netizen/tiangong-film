@@ -1131,16 +1131,26 @@ class MainActivity : Activity() {
   }
   runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("上次播放地址无法打开，请重新选择视频")}
  }
- private fun showHistory(){
+ private fun showHistory(filter:String=""){
   results.removeAllViews()
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
-  if(history.length()==0){results.addView(text("暂无播放历史"));return}
+  val normalized=filter.trim()
+  results.addView(btn("搜索播放历史"){
+   val input=EditText(this).apply{hint="输入影片名称或播放地址";setText(normalized)}
+   AlertDialog.Builder(this).setTitle("搜索播放历史").setView(input)
+    .setNegativeButton("取消",null)
+    .setPositiveButton("搜索"){_,_->showHistory(input.text.toString())}
+    .setNeutralButton("显示全部"){_,_->showHistory("")}.show()
+  })
   results.addView(btn("清空播放历史"){
    AlertDialog.Builder(this).setMessage("确定清空全部播放历史？").setNegativeButton("取消",null)
     .setPositiveButton("清空"){_,_->prefs.edit().putString("history_json","[]").remove("last_uri").apply();showHistory()}.show()
   })
-  for(i in 0 until history.length()){
-   val item=history.optJSONObject(i) ?: continue
+  val filtered=(0 until history.length()).mapNotNull{history.optJSONObject(it)}
+   .filter{normalized.isBlank() || it.optString("title").contains(normalized,true) || it.optString("uri").contains(normalized,true)}
+  if(filtered.isEmpty()){results.addView(text(if(history.length()==0)"暂无播放历史" else "没有匹配的播放记录"));return}
+  results.addView(text("共 "+filtered.size+" 条匹配记录",12f))
+  for(item in filtered){
    val title=item.optString("title","视频");val raw=item.optString("uri")
    val position=item.optLong("position_ms",0L).coerceAtLeast(0L)
    val duration=item.optLong("duration_ms",0L).coerceAtLeast(0L)
@@ -1148,9 +1158,22 @@ class MainActivity : Activity() {
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
    line.addView(btn("▶  "+title){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("该播放地址已失效")}},LinearLayout.LayoutParams(0,dp(52),1f))
    line.addView(btn("填入地址"){url.setText(raw)})
+   line.addView(btn("删除"){removeHistoryEntry(raw,normalized)})
    results.addView(line)
    results.addView(text(progress,12f))
   }
+ }
+ private fun removeHistoryEntry(raw:String,filter:String){
+  val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val updated=JSONArray()
+  for(i in 0 until history.length()){
+   val item=history.optJSONObject(i) ?: continue
+   if(item.optString("uri")!=raw)updated.put(item)
+  }
+  val edit=prefs.edit().putString("history_json",updated.toString())
+  if(prefs.getString("last_uri","")==raw)edit.remove("last_uri")
+  edit.apply()
+  showHistory(filter)
  }
  private fun formatTime(ms:Long):String{val total=(ms/1000).coerceAtLeast(0);val h=total/3600;val m=(total%3600)/60;val s=total%60;return if(h>0)String.format("%d:%02d:%02d",h,m,s) else String.format("%02d:%02d",m,s)}
  private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
