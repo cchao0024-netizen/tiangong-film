@@ -1069,16 +1069,16 @@ class MainActivity : Activity() {
  private fun writePlaylistExport(uri:Uri){
   runCatching{
    val entries=JSONArray(prefs.getString("playlist_json","[]") ?: "[]")
-   val out=StringBuilder("#EXTM3U\\n")
+   val out=StringBuilder("#EXTM3U\n")
    var count=0
    for(i in 0 until entries.length()){
     val item=entries.optJSONObject(i) ?: continue
     val raw=item.optString("uri").trim()
     val parsed=runCatching{Uri.parse(raw)}.getOrNull() ?: continue
     if(parsed.scheme!="https" || parsed.host.isNullOrBlank())continue
-    val title=item.optString("title","视频").replace('\\r',' ').replace('\\n',' ').replace(","," ")
-    out.append("#EXTINF:-1,").append(title.ifBlank{"视频"}).append('\\n')
-    out.append(raw).append('\\n')
+    val title=item.optString("title","视频").replace('\r',' ').replace('\n',' ').replace(","," ")
+    out.append("#EXTINF:-1,").append(title.ifBlank{"视频"}).append('\n')
+    out.append(raw).append('\n')
     count++
    }
    require(count>0){"没有可导出的 HTTPS 播放地址"}
