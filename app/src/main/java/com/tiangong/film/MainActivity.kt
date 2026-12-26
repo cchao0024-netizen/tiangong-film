@@ -698,6 +698,7 @@ class MainActivity : Activity() {
    if(item.optString("uri")==activePlaybackUri){
     if(position>0 || item.optInt("position_ms",0)<=0)item.put("position_ms",position.coerceAtLeast(0))
     if(duration>0)item.put("duration_ms",duration)
+    item.put("progress_saved_at",System.currentTimeMillis())
    }
    updated.put(item)
   }
@@ -896,8 +897,18 @@ class MainActivity : Activity() {
    true
   }
   prefs.edit().putString("last_uri",raw).apply()
-  val updated=JSONArray();updated.put(JSONObject().put("title",title).put("uri",raw).put("position_ms",resume))
-  for(i in 0 until oldHistory.length()){val item=oldHistory.optJSONObject(i) ?: continue;if(item.optString("uri")!=raw && updated.length()<20)updated.put(item)}
+  val updated=JSONArray()
+  var existing:JSONObject?=null
+  for(i in 0 until oldHistory.length()){
+   val item=oldHistory.optJSONObject(i) ?: continue
+   if(item.optString("uri")==raw){existing=JSONObject(item.toString());continue}
+   if(updated.length()<19)updated.put(item)
+  }
+  val entry=existing ?: JSONObject()
+  entry.put("title",title).put("uri",raw).put("position_ms",resume)
+   .put("last_played_at",System.currentTimeMillis())
+   .put("play_count",entry.optInt("play_count",0)+1)
+  updated.put(0,entry)
   prefs.edit().putString("history_json",updated.toString()).apply()
   info.text="正在加载视频…"
   playbackHandler.postDelayed(playbackLoadTimeout,30000)
