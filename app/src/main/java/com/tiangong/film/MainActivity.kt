@@ -1165,6 +1165,7 @@ class MainActivity : Activity() {
       0->{
        val selected=snapshots.optJSONArray(name) ?: JSONArray()
        prefs.edit().putString("playlist_json",selected.toString()).apply()
+       selectedPlaylistUris.clear()
        playlistFilter="all"
        showPlaylist()
        toast("已切换到：$name")
@@ -1239,7 +1240,10 @@ class MainActivity : Activity() {
   batchRow.addView(btn("全选当前筛选项"){visibleItems.forEach{val uri=it.optString("uri");if(uri.isNotBlank())selectedPlaylistUris.add(uri)};showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
   batchRow.addView(btn("清除选择（$selectedCount）"){selectedPlaylistUris.clear();showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
   results.addView(batchRow)
-  if(selectedCount>0)results.addView(btn("批量复制/移动（$selectedCount）"){showBatchPlaylistTransfer(filter)})
+  if(selectedCount>0){
+   results.addView(btn("批量复制/移动（$selectedCount）"){showBatchPlaylistTransfer(filter)})
+   results.addView(btn("批量删除（$selectedCount）"){confirmBatchPlaylistDelete(filter)})
+  }
   if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   val visibleItems=(0 until entries.length()).mapNotNull{entries.optJSONObject(it)}
@@ -1267,6 +1271,25 @@ class MainActivity : Activity() {
    line.addView(btn("删除"){removePlaylistEntry(raw,filter)})
    results.addView(line)
   }
+ }
+ private fun confirmBatchPlaylistDelete(filter:String){
+  val selected=selectedPlaylistUris.toSet()
+  if(selected.isEmpty()){toast("请先选择影片");return}
+  AlertDialog.Builder(this).setTitle("批量删除影片")
+   .setMessage("确定从当前播放列表删除选中的 ${selected.size} 条记录？此操作不会删除其他独立列表中的副本。")
+   .setNegativeButton("取消",null)
+   .setPositiveButton("删除"){_,_->
+    val source=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+    val updated=JSONArray();var removed=0
+    for(i in 0 until source.length()){
+     val item=source.optJSONObject(i) ?: continue
+     if(selected.contains(item.optString("uri")))removed++ else updated.put(item)
+    }
+    prefs.edit().putString("playlist_json",updated.toString()).apply()
+    selectedPlaylistUris.clear()
+    showPlaylist(filter)
+    toast("已删除 $removed 条记录")
+   }.show()
  }
  private fun showBatchPlaylistTransfer(filter:String){
   val selected=selectedPlaylistUris.toSet()
