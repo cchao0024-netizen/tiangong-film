@@ -43,6 +43,7 @@ class MainActivity : Activity() {
  private lateinit var catalogFilterSummary: TextView
  private var playlistFilter="all"
  private var playlistSort="default"
+ private val selectedPlaylistUris=linkedSetOf<String>()
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
  private var fullscreenControls:View?=null
@@ -1233,6 +1234,12 @@ class MainActivity : Activity() {
    sortRow.addView(btn(if(playlistSort==key)"✓ $label" else label){playlistSort=key;showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
   }
   results.addView(sortRow)
+  val selectedCount=selectedPlaylistUris.size
+  val batchRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+  batchRow.addView(btn("全选当前筛选项"){visibleItems.forEach{val uri=it.optString("uri");if(uri.isNotBlank())selectedPlaylistUris.add(uri)};showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
+  batchRow.addView(btn("清除选择（$selectedCount）"){selectedPlaylistUris.clear();showPlaylist(filter)},LinearLayout.LayoutParams(0,dp(44),1f))
+  results.addView(batchRow)
+  if(selectedCount>0)results.addView(btn("批量复制/移动（$selectedCount）"){showBatchPlaylistTransfer(filter)})
   if(missingCount>0)results.addView(btn("清理确认失效地址（$missingCount）"){removeConfirmedMissingPlaylistItems()})
   results.addView(btn("清空播放列表"){AlertDialog.Builder(this).setMessage("确定清空已导入列表？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->prefs.edit().remove("playlist_json").apply();showPlaylist()}.show()})
   val visibleItems=(0 until entries.length()).mapNotNull{entries.optJSONObject(it)}
@@ -1252,10 +1259,51 @@ class MainActivity : Activity() {
    val checkLabel=when(status){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 跳过";else->" · 未检测"}
    val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
    line.addView(btn("▶  "+title+checkLabel+" · "+playlistSourceLabel(raw)){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn(if(selectedPlaylistUris.contains(raw))"✓ 已选" else "选择"){
+    if(selectedPlaylistUris.contains(raw))selectedPlaylistUris.remove(raw) else selectedPlaylistUris.add(raw)
+    showPlaylist(filter)
+   })
    line.addView(btn("复制/移动"){showPlaylistTransfer(item,raw,filter)})
    line.addView(btn("删除"){removePlaylistEntry(raw,filter)})
    results.addView(line)
   }
+ }
+ private fun showBatchPlaylistTransfer(filter:String){
+  val selected=selectedPlaylistUris.toSet()
+  if(selected.isEmpty()){toast("请先选择影片");return}
+  val snapshots=playlistSnapshots()
+  val names=(0 until snapshots.length()).mapNotNull{snapshots.names()?.optString(it)}
+   .filter{it.isNotBlank()}.sorted()
+  if(names.isEmpty()){toast("请先保存或导入一个独立列表");return}
+  AlertDialog.Builder(this).setTitle("批量复制/移动到哪个列表？")
+   .setItems(names.toTypedArray()){_,which->
+    val targetName=names[which]
+    val target=snapshots.optJSONArray(targetName) ?: JSONArray()
+    val source=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+    val transfer=JSONArray()
+    for(i in 0 until source.length()){
+     val item=source.optJSONObject(i) ?: continue
+     if(selected.contains(item.optString("uri")))transfer.put(JSONObject(item.toString()))
+    }
+    val merged=mergePlaylistEntries(target,transfer)
+    val added=merged.first.length()-target.length()
+    if(added<=0){toast("目标列表已包含所选影片");return@setItems}
+    snapshots.put(targetName,merged.first)
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    AlertDialog.Builder(this).setMessage("已复制 $added 条到“$targetName”。是否同时从当前列表移除所选影片？")
+     .setNegativeButton("仅复制"){_,_->
+      selectedPlaylistUris.clear();showPlaylist(filter);toast("批量复制完成：$added 条")
+     }
+     .setPositiveButton("移动"){_,_->
+      val updated=JSONArray()
+      for(i in 0 until source.length()){
+       val item=source.optJSONObject(i) ?: continue
+       if(!selected.contains(item.optString("uri")))updated.put(item)
+      }
+      prefs.edit().putString("playlist_json",updated.toString()).apply()
+      selectedPlaylistUris.clear();showPlaylist(filter);toast("批量移动完成：$added 条")
+     }.show()
+   }.show()
  }
  private fun showPlaylistTransfer(item:JSONObject,raw:String,filter:String){
   val snapshots=playlistSnapshots()
