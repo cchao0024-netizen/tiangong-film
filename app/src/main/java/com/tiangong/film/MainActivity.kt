@@ -591,7 +591,41 @@ class MainActivity : Activity() {
  override fun onPause(){if(::player.isInitialized){savePlaybackProgress();playbackHandler.removeCallbacks(progressSaver);playbackHandler.removeCallbacks(uiProgressUpdater);player.keepScreenOn=false};super.onPause()}
  override fun onStop(){
   if(::player.isInitialized && player.isPlaying){savePlaybackProgress();resumeAfterBackground=true;player.pause()}
+  runCatching{writeAutomaticLocalBackup()}
   super.onStop()
+ }
+ private fun buildBackupPayload():JSONObject{
+  val fav=JSONArray()
+  favorites().sorted().forEach{fav.put(it)}
+  return JSONObject()
+   .put("format","tiangong-film-backup")
+   .put("schema_version",1)
+   .put("created_at",System.currentTimeMillis())
+   .put("favorites",fav)
+   .put("favorite_metadata",favoriteMetadata())
+   .put("history_json",JSONArray(prefs.getString("history_json","[]") ?: "[]"))
+   .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
+   .put("playlist_snapshots",playlistSnapshots())
+   .put("active_playlist_snapshot_name",prefs.getString("active_playlist_snapshot_name","") ?: "")
+   .put("search_terms",prefs.getString("search_terms","") ?: "")
+   .put("last_uri",prefs.getString("last_uri","") ?: "")
+ }
+ private fun writeAutomaticLocalBackup(){
+  val payload=buildBackupPayload()
+  val checksum=java.security.MessageDigest.getInstance("SHA-256")
+   .digest(payload.toString().toByteArray(Charsets.UTF_8))
+   .joinToString(""){"%02x".format(it)}
+  payload.put("sha256",checksum)
+  val directory=java.io.File(filesDir,"automatic-backups")
+  if(!directory.exists() && !directory.mkdirs())throw IllegalStateException("无法创建自动备份目录")
+  val current=java.io.File(directory,"latest.json")
+  val previous=java.io.File(directory,"previous.json")
+  val temporary=java.io.File(directory,"latest.json.tmp")
+  temporary.writeText(payload.toString(2),Charsets.UTF_8)
+  if(!temporary.renameTo(current)){
+   if(current.exists() && !current.renameTo(previous))throw IllegalStateException("无法轮换旧备份")
+   if(!temporary.renameTo(current))throw IllegalStateException("无法提交新备份")
+  }else if(previous.exists() && previous.length()==0L)previous.delete()
  }
  override fun onResume(){
   super.onResume()
@@ -861,24 +895,9 @@ class MainActivity : Activity() {
  }
  private fun writeUserBackup(uri:Uri){
   runCatching{
-   val fav=JSONArray()
-   favorites().sorted().forEach{fav.put(it)}
-   val backup=JSONObject()
-    .put("format","tiangong-film-backup")
-    .put("schema_version",1)
-    .put("app_version",packageManager.getPackageInfo(packageName,0).versionName)
-    .put("created_at",System.currentTimeMillis())
-    .put("favorites",fav)
-    .put("favorite_metadata",favoriteMetadata())
-    .put("history_json",JSONArray(prefs.getString("history_json","[]") ?: "[]"))
-    .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
-    .put("playlist_snapshots",playlistSnapshots())
-    .put("active_playlist_snapshot_name",prefs.getString("active_playlist_snapshot_name","") ?: "")
-    .put("search_terms",prefs.getString("search_terms","") ?: "")
-    .put("last_uri",prefs.getString("last_uri","") ?: "")
-   val canonical=backup.toString()
+   val backup=buildBackupPayload()
    val checksum=java.security.MessageDigest.getInstance("SHA-256")
-    .digest(canonical.toByteArray(Charsets.UTF_8))
+    .digest(backup.toString().toByteArray(Charsets.UTF_8))
     .joinToString(""){"%02x".format(it)}
    backup.put("sha256",checksum)
    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(backup.toString(2))}
