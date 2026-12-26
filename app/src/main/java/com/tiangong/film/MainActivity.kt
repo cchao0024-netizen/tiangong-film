@@ -1171,15 +1171,7 @@ class MainActivity : Activity() {
        val input=EditText(this).apply{setText(name);hint="新列表名称"}
        AlertDialog.Builder(this).setTitle("重命名播放列表").setView(input)
         .setNegativeButton("取消",null)
-        .setPositiveButton("保存"){_,_->
-         val renamed=input.text.toString().trim().take(60)
-         if(renamed.isBlank()){toast("名称不能为空");return@setPositiveButton}
-         if(renamed!=name && snapshots.has(renamed)){toast("该名称已存在");return@setPositiveButton}
-         val data=snapshots.optJSONArray(name) ?: JSONArray()
-         snapshots.remove(name);snapshots.put(renamed,data)
-         prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
-         toast("已重命名为：$renamed")
-        }.show()
+        .setPositiveButton("保存"){_,_->renamePlaylistSnapshot(name,input.text.toString(),snapshots)}.show()
       }
       2->AlertDialog.Builder(this).setMessage("确定删除独立列表“$name”？当前正在使用的播放列表不受影响。")
        .setNegativeButton("取消",null).setPositiveButton("删除"){_,_->
@@ -1190,6 +1182,19 @@ class MainActivity : Activity() {
      }
     }.show()
    }.show()
+ }
+ private fun renamePlaylistSnapshot(oldName:String,rawName:String,snapshots:JSONObject){
+  val renamed=rawName.trim().take(60)
+  when{
+   renamed.isBlank()->toast("名称不能为空")
+   renamed!=oldName && snapshots.has(renamed)->toast("该名称已存在")
+   else->{
+    val data=snapshots.optJSONArray(oldName) ?: JSONArray()
+    snapshots.remove(oldName);snapshots.put(renamed,data)
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    toast("已重命名为：$renamed")
+   }
+  }
  }
  private fun showPlaylist(filter:String=""){
   results.removeAllViews()
