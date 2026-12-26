@@ -901,7 +901,7 @@ class MainActivity : Activity() {
    val history=backup.optJSONArray("history_json") ?: JSONArray()
    val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
    require(fav.length()<=5000 && history.length()<=1000 && playlist.length()<=10000){"备份记录数量超出限制"}
-   for(i in 0 until fav.length())require(fav.optString(i).length()<=2048){"收藏记录格式无效"}
+   for(i in 0 until fav.length())require(fav.optString(i).length<=2048){"收藏记录格式无效"}
    for(i in 0 until history.length())require(history.optJSONObject(i)!=null){"播放历史格式无效"}
    for(i in 0 until playlist.length())require(playlist.optJSONObject(i)!=null){"播放列表格式无效"}
    AlertDialog.Builder(this)
