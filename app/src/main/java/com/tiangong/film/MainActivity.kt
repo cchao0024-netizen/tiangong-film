@@ -867,6 +867,7 @@ class MainActivity : Activity() {
     .put("app_version",packageManager.getPackageInfo(packageName,0).versionName)
     .put("created_at",System.currentTimeMillis())
     .put("favorites",fav)
+    .put("favorite_metadata",favoriteMetadata())
     .put("history_json",JSONArray(prefs.getString("history_json","[]") ?: "[]"))
     .put("playlist_json",JSONArray(prefs.getString("playlist_json","[]") ?: "[]"))
     .put("search_terms",prefs.getString("search_terms","") ?: "")
@@ -908,6 +909,7 @@ class MainActivity : Activity() {
     require(actual.equals(suppliedChecksum,true)){"备份校验失败，文件可能已损坏或被修改"}
    }
    val fav=backup.optJSONArray("favorites") ?: JSONArray()
+   val favoriteMetadata=backup.optJSONObject("favorite_metadata") ?: JSONObject()
    val history=backup.optJSONArray("history_json") ?: JSONArray()
    val playlist=backup.optJSONArray("playlist_json") ?: JSONArray()
    require(fav.length()<=5000 && history.length()<=1000 && playlist.length()<=10000){"备份记录数量超出限制"}
@@ -923,6 +925,7 @@ class MainActivity : Activity() {
      for(i in 0 until fav.length())set.add(fav.optString(i))
      prefs.edit()
       .putStringSet("favorites",set)
+      .putString("favorite_metadata_json",favoriteMetadata.toString())
       .putString("history_json",history.toString())
       .putString("playlist_json",playlist.toString())
       .putString("search_terms",backup.optString("search_terms",""))
