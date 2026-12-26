@@ -1281,6 +1281,10 @@ class MainActivity : Activity() {
     if(selectedPlaylistUris.contains(raw))selectedPlaylistUris.remove(raw) else selectedPlaylistUris.add(raw)
     showPlaylist(filter)
    })
+   if(playlistSort=="default" && playlistFilter=="all" && filter.isBlank()){
+    line.addView(btn("↑"){movePlaylistEntry(raw,-1,filter)})
+    line.addView(btn("↓"){movePlaylistEntry(raw,1,filter)})
+   }
    line.addView(btn("复制/移动"){showPlaylistTransfer(item,raw,filter)})
    line.addView(btn("删除"){removePlaylistEntry(raw,filter)})
    results.addView(line)
@@ -1360,6 +1364,19 @@ class MainActivity : Activity() {
      toast("已移动影片到：$targetName")
     }.show()
   }.show()
+ }
+ private fun movePlaylistEntry(raw:String,delta:Int,filter:String){
+  val source=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val items=(0 until source.length()).mapNotNull{source.optJSONObject(it)?.let{obj->JSONObject(obj.toString())}}.toMutableList()
+  val index=items.indexOfFirst{it.optString("uri")==raw}
+  val target=index+delta
+  if(index<0 || target !in items.indices)return
+  val moving=items.removeAt(index)
+  items.add(target,moving)
+  val reordered=JSONArray()
+  items.forEach{reordered.put(it)}
+  prefs.edit().putString("playlist_json",reordered.toString()).apply()
+  showPlaylist(filter)
  }
  private fun removePlaylistEntry(raw:String,filter:String){
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
