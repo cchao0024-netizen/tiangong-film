@@ -44,6 +44,7 @@ class MainActivity : Activity() {
  private var playlistFilter="all"
  private var playlistSort="default"
  private val selectedPlaylistUris=linkedSetOf<String>()
+ private val automaticBackupInProgress=java.util.concurrent.atomic.AtomicBoolean(false)
  private lateinit var mainScroll: ScrollView
  private var fullscreen=false
  private var fullscreenControls:View?=null
@@ -611,7 +612,7 @@ class MainActivity : Activity() {
    .put("search_terms",prefs.getString("search_terms","") ?: "")
    .put("last_uri",prefs.getString("last_uri","") ?: "")
  }
- private fun writeAutomaticLocalBackup(){
+ @Synchronized private fun writeAutomaticLocalBackup(){
   val payload=buildBackupPayload()
   val checksum=java.security.MessageDigest.getInstance("SHA-256")
    .digest(payload.toString().toByteArray(Charsets.UTF_8))
@@ -629,9 +630,19 @@ class MainActivity : Activity() {
    if(previous.exists() && !current.exists())previous.renameTo(current)
    throw IllegalStateException("无法提交新备份")
   }
+  prefs.edit().putLong("last_automatic_backup_at",System.currentTimeMillis()).apply()
  }
  override fun onResume(){
   super.onResume()
+  val now=System.currentTimeMillis()
+  val lastBackup=prefs.getLong("last_automatic_backup_at",0L)
+  if(now-lastBackup>=6L*60L*60L*1000L && automaticBackupInProgress.compareAndSet(false,true)){
+   Thread{
+    try{writeAutomaticLocalBackup()}
+    catch(_:Throwable){}
+    finally{automaticBackupInProgress.set(false)}
+   } .start()
+  }
   if(!::player.isInitialized)return
   if(resumeAfterBackground && activePlaybackUri.isNotBlank()){
    resumeAfterBackground=false
