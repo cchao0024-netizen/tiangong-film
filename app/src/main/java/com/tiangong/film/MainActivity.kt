@@ -1087,10 +1087,17 @@ class MainActivity : Activity() {
    toast("已导出 $count 条播放地址")
   }.onFailure{toast("播放列表导出失败："+(it.message ?: "未知错误"))}
  }
- private fun showPlaylist(){
+ private fun showPlaylist(filter:String=""){
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
   results.addView(btn("导出播放列表（M3U）"){exportPlaylist()})
+  results.addView(btn("搜索播放列表"){
+   val input=EditText(this).apply{hint="输入影片名称或播放地址";setText(filter)}
+   AlertDialog.Builder(this).setTitle("搜索播放列表").setView(input)
+    .setNegativeButton("取消",null)
+    .setPositiveButton("搜索"){_,_->showPlaylist(input.text.toString())}
+    .setNeutralButton("显示全部"){_,_->showPlaylist("")}.show()
+  })
   if(entries.length()==0){results.addView(text("暂无已导入的播放列表"));return}
   val responsiveCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="responsive"}
   val missingCount=(0 until entries.length()).count{entries.optJSONObject(it)?.optString("check_status")=="missing"}
@@ -1115,10 +1122,24 @@ class MainActivity : Activity() {
    val title=item.optString("title","视频");val raw=item.optString("uri")
    val status=item.optString("check_status","unchecked")
    val matchesFilter=when(playlistFilter){"all"->true;"unchecked"->item.optLong("check_time",0L)==0L;else->status==playlistFilter}
-   if(!matchesFilter)continue
+   val matchesText=filter.isBlank() || title.contains(filter,true) || raw.contains(filter,true)
+   if(!matchesFilter || !matchesText)continue
    val checkLabel=when(status){"responsive"->" · 可响应";"missing"->" · 确认失效";"uncertain"->" · 未能判定";"skipped"->" · 跳过";else->" · 未检测"}
-   results.addView(btn("▶  "+title+checkLabel+" · "+playlistSourceLabel(raw)){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}})
+   val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+   line.addView(btn("▶  "+title+checkLabel+" · "+playlistSourceLabel(raw)){runCatching{startPlayback(Uri.parse(raw),title)}.onFailure{toast("播放地址无法打开")}},LinearLayout.LayoutParams(0,dp(52),1f))
+   line.addView(btn("删除"){removePlaylistEntry(raw,filter)})
+   results.addView(line)
   }
+ }
+ private fun removePlaylistEntry(raw:String,filter:String){
+  val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val updated=JSONArray()
+  for(i in 0 until entries.length()){
+   val item=entries.optJSONObject(i) ?: continue
+   if(item.optString("uri")!=raw)updated.put(item)
+  }
+  prefs.edit().putString("playlist_json",updated.toString()).apply()
+  showPlaylist(filter)
  }
  private fun resumeLastPlayback(){
   val raw=prefs.getString("last_uri","") ?: ""
