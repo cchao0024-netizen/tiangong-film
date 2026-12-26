@@ -956,6 +956,18 @@ class MainActivity : Activity() {
   if(removed==0){toast("没有发现重复播放地址");return}
   AlertDialog.Builder(this).setMessage("发现 $removed 条重复地址。将保留每个地址的第一条记录及其检测状态。确定清理？").setNegativeButton("取消",null).setPositiveButton("清理"){_,_->prefs.edit().putString("playlist_json",kept.toString()).apply();showPlaylist();toast("已清理 $removed 条重复地址")}.show()
  }
+ private fun mergePlaylistEntries(existing:JSONArray,incoming:JSONArray):Pair<JSONArray,Int>{
+  val merged=JSONArray();val seen=HashSet<String>();var duplicates=0
+  for(source in listOf(existing,incoming)){
+   for(i in 0 until source.length()){
+    val item=source.optJSONObject(i) ?: continue
+    val key=playlistUriKey(item.optString("uri"))
+    if(key.isBlank() || !seen.add(key)){duplicates++;continue}
+    merged.put(JSONObject(item.toString()))
+   }
+  }
+  return Pair(merged,duplicates)
+ }
  private fun importPlaylist(uri:Uri){
   thread {
    try{
@@ -982,20 +994,34 @@ class MainActivity : Activity() {
     } ?: throw IllegalStateException("无法读取播放列表文件")
     runOnUiThread{
      if(imported.length()==0){toast("没有找到有效的 HTTPS 视频地址");return@runOnUiThread}
-     val merged=JSONArray();val seen=HashSet<String>()
-     val existing=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
-     var duplicateCount=0
-     for(source in listOf(existing,imported)){
-      for(i in 0 until source.length()){
-       val item=source.optJSONObject(i) ?: continue
-       val key=playlistUriKey(item.optString("uri"))
-       if(key.isBlank() || !seen.add(key)){duplicateCount++;continue}
-       merged.put(JSONObject(item.toString()))
-      }
-     }
-     prefs.edit().putString("playlist_json",merged.toString()).apply()
-     toast("新增 ${imported.length()-duplicateCount.coerceAtMost(imported.length())} 条；合并后共 ${merged.length()} 条，跳过重复 $duplicateCount 条")
-     showPlaylist()
+     AlertDialog.Builder(this).setTitle("导入播放列表")
+      .setItems(arrayOf("合并到当前列表","保存为新的独立列表")){_,choice->
+       if(choice==0){
+        val merged=mergePlaylistEntries(
+         try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()},
+         imported
+        )
+        prefs.edit().putString("playlist_json",merged.first.toString()).apply()
+        toast("导入完成：合并后共 ${merged.first.length()} 条，跳过重复 ${merged.second} 条")
+        showPlaylist()
+       }else{
+        val input=EditText(this).apply{hint="输入新列表名称"}
+        AlertDialog.Builder(this).setTitle("保存独立播放列表").setView(input)
+         .setNegativeButton("取消",null)
+         .setPositiveButton("保存"){_,_->
+          val name=input.text.toString().trim().take(60)
+          if(name.isBlank()){toast("请输入列表名称");return@setPositiveButton}
+          val snapshots=playlistSnapshots()
+          if(snapshots.length()>=100 && !snapshots.has(name)){toast("独立播放列表最多保存 100 个");return@setPositiveButton}
+          if(snapshots.has(name)){toast("该名称已存在，请使用其他名称");return@setPositiveButton}
+          val unique=mergePlaylistEntries(JSONArray(),imported)
+          snapshots.put(name,unique.first)
+          prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+          toast("已导入为独立列表：$name（${unique.first.length()} 条）")
+          managePlaylistSnapshots()
+         }.show()
+       }
+      }.setNegativeButton("取消",null).show()
     }
    }catch(e:Exception){runOnUiThread{toast(e.message ?: "播放列表导入失败")}}
   }
