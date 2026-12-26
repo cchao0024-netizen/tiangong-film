@@ -1140,12 +1140,12 @@ class MainActivity : Activity() {
    snapshots.has(name)->AlertDialog.Builder(this).setMessage("已存在同名列表“$name”，是否覆盖？")
     .setNegativeButton("取消",null).setPositiveButton("覆盖"){_,_->
      snapshots.put(name,JSONArray(current.toString()))
-     prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+     prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).putString("active_playlist_snapshot_name",name).apply()
      toast("已保存独立列表：$name")
     }.show()
    else->{
     snapshots.put(name,JSONArray(current.toString()))
-    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).putString("active_playlist_snapshot_name",name).apply()
     toast("已保存独立列表：$name")
    }
   }
@@ -1164,7 +1164,7 @@ class MainActivity : Activity() {
      when(action){
       0->{
        val selected=snapshots.optJSONArray(name) ?: JSONArray()
-       prefs.edit().putString("playlist_json",selected.toString()).apply()
+       prefs.edit().putString("playlist_json",selected.toString()).putString("active_playlist_snapshot_name",name).apply()
        selectedPlaylistUris.clear()
        playlistFilter="all"
        showPlaylist()
@@ -1179,7 +1179,9 @@ class MainActivity : Activity() {
       2->AlertDialog.Builder(this).setMessage("确定删除独立列表“$name”？当前正在使用的播放列表不受影响。")
        .setNegativeButton("取消",null).setPositiveButton("删除"){_,_->
         snapshots.remove(name)
-        prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+        val edit=prefs.edit().putString("playlist_snapshots_json",snapshots.toString())
+        if(prefs.getString("active_playlist_snapshot_name","")==name)edit.remove("active_playlist_snapshot_name")
+        edit.apply()
         toast("已删除独立列表：$name")
        }.show()
      }
@@ -1194,7 +1196,9 @@ class MainActivity : Activity() {
    else->{
     val data=snapshots.optJSONArray(oldName) ?: JSONArray()
     snapshots.remove(oldName);snapshots.put(renamed,data)
-    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+    val edit=prefs.edit().putString("playlist_snapshots_json",snapshots.toString())
+    if(prefs.getString("active_playlist_snapshot_name","")==oldName)edit.putString("active_playlist_snapshot_name",renamed)
+    edit.apply()
     toast("已重命名为：$renamed")
    }
   }
@@ -1202,6 +1206,14 @@ class MainActivity : Activity() {
  private fun showPlaylist(filter:String=""){
   results.removeAllViews()
   val entries=try{JSONArray(prefs.getString("playlist_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
+  val activeSnapshot=prefs.getString("active_playlist_snapshot_name","") ?: ""
+  if(activeSnapshot.isNotBlank()){
+   val snapshots=playlistSnapshots()
+   if(snapshots.has(activeSnapshot)){
+    snapshots.put(activeSnapshot,JSONArray(entries.toString()))
+    prefs.edit().putString("playlist_snapshots_json",snapshots.toString()).apply()
+   }
+  }
   results.addView(btn("导出播放列表（M3U）"){exportPlaylist()})
   results.addView(btn("保存为独立列表"){savePlaylistSnapshot()})
   results.addView(btn("切换/管理独立列表"){managePlaylistSnapshots()})
