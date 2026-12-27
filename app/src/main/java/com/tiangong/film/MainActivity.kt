@@ -843,6 +843,9 @@ class MainActivity : Activity() {
   if(u.scheme!="https" && u.scheme!="content"){toast("播放地址必须是有效的 HTTPS 或本地授权文件");return}
   if(u.scheme=="https" && u.host.isNullOrBlank()){toast("播放地址域名无效");return}
   val raw=u.toString()
+  if(!automaticRetry && activePlaybackUri.isNotBlank() && activePlaybackUri!=raw)savePlaybackProgress()
+  playbackHandler.removeCallbacks(progressSaver)
+  playbackHandler.removeCallbacks(uiProgressUpdater)
   if(!automaticRetry)playbackRetryCount=0
   pendingPlaybackRetry?.let{playbackHandler.removeCallbacks(it)}
   pendingPlaybackRetry=null
@@ -910,7 +913,7 @@ class MainActivity : Activity() {
   val entry=existing ?: JSONObject()
   entry.put("title",title).put("uri",raw).put("position_ms",resume)
    .put("last_played_at",System.currentTimeMillis())
-   .put("play_count",entry.optInt("play_count",0)+1)
+   .put("play_count",entry.optInt("play_count",0)+if(automaticRetry)0 else 1)
   updated.put(0,entry)
   prefs.edit().putString("history_json",updated.toString()).apply()
   info.text="正在加载视频…"
