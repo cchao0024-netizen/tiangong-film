@@ -736,7 +736,7 @@ class MainActivity : Activity() {
   }
  }
  private val progressSaver=object:Runnable{
-  override fun run(){if(::player.isInitialized && player.isPlaying){savePlaybackProgress();playbackHandler.postDelayed(this,5000)}}
+  override fun run(){if(::player.isInitialized && activePlaybackUri.isNotBlank()){if(player.isPlaying)savePlaybackProgress();playbackHandler.postDelayed(this,5000)}}
  }
  private fun clearSavedProgress(uri:String){
   val history=try{JSONArray(prefs.getString("history_json","[]") ?: "[]")}catch(_:Exception){JSONArray()}
@@ -768,7 +768,7 @@ class MainActivity : Activity() {
   if(duration>0){if(!userSeeking)seekBar.progress=((position.toLong()*1000L)/duration).toInt().coerceIn(0,1000);progressLabel.text=formatTime(position.toLong())+" / "+formatTime(duration.toLong())}
  }
  private val uiProgressUpdater=object:Runnable{
-  override fun run(){if(::player.isInitialized){updateProgressUi();if(player.isPlaying)playbackHandler.postDelayed(this,500)}}
+  override fun run(){if(::player.isInitialized){updateProgressUi();if(activePlaybackUri.isNotBlank())playbackHandler.postDelayed(this,500)}}
  }
  private fun applyImmersiveFullscreen(){
   if(fullscreen)window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
